@@ -1,8 +1,7 @@
 // 4-Sekunden-3D-Splash: Ledereinband mit Goldprägung, rotierender Goldrahmen, Goldstaub, Lichtschweif.
-import * as THREE from 'three';
+import * as THREE from '../vendor/three.module.js';
 import { RoomEnvironment } from '../vendor/RoomEnvironment.js';
 import { texture, drawFrame, canvas } from './art.js';
-import { playJingle } from './audio.js';
 
 function coverTex() {
   const c = canvas(1024, 1400); const x = c.getContext('2d');
@@ -24,13 +23,18 @@ function pagesTex(vertical) {
 }
 
 export function runSplash(container, onDone) {
-  const W = container.clientWidth, H = container.clientHeight;
-  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+  let done = false; let raf; let renderer = null, pm = null;
+  const finish = () => { if (done) return; done = true; try { cancelAnimationFrame(raf); renderer && renderer.dispose(); pm && pm.dispose(); } catch (e) {} container.remove(); onDone && onDone(); };
+  setTimeout(finish, 5200); // Notfall-Timer: App startet immer, auch wenn WebGL hängt
+  try { build(); } catch (e) { console.error('Splash', e); finish(); }
+  function build() {
+  const W = container.clientWidth || innerWidth, H = container.clientHeight || innerHeight;
+  renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(2, window.devicePixelRatio)); renderer.setSize(W, H);
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
   container.appendChild(renderer.domElement);
   const scene = new THREE.Scene(); scene.background = new THREE.Color('#05070d');
-  const pm = new THREE.PMREMGenerator(renderer); scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
+  try { pm = new THREE.PMREMGenerator(renderer); scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture; } catch (e) { console.warn('PMREM', e); scene.add(new THREE.HemisphereLight('#fff3d6', '#202840', 1.2)); }
   const cam = new THREE.PerspectiveCamera(W > H ? 38 : 50, W / H, 0.1, 100); cam.position.set(0, 0.2, 9);
 
   // Hintergrund: Samt-Textur auf großer Ebene
@@ -73,9 +77,9 @@ export function runSplash(container, onDone) {
   const overlay = document.getElementById('splashTitle');
   const ease = (t) => 1 - Math.pow(1 - Math.min(1, Math.max(0, t)), 3);
   const easeIO = (t) => { t = Math.min(1, Math.max(0, t)); return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; };
-  try { playJingle(); } catch (e) {}
-  const t0 = performance.now(); let raf; let last = t0;
-  function loop(now) {
+  const t0 = performance.now(); let last = t0;
+  function loop(now) { if (done) return; try { tick(now); } catch (e) { console.error('Splash-Frame', e); finish(); } }
+  function tick(now) {
     const t = (now - t0) / 1000; const dt = Math.min(0.05, (now - last) / 1000); last = now;
     const a = easeIO(t / 1.6);
     bookG.position.set(0, 0.25, -14 + 14 * a); bookG.rotation.set(0.25 * (1 - a) - 0.08, -2.8 * (1 - a) - 0.32 + Math.sin(t * 0.9) * 0.06, 0.15 * (1 - a));
@@ -86,8 +90,8 @@ export function runSplash(container, onDone) {
     if (overlay) { const o = ease((t - 2.2) / 0.9); overlay.style.opacity = o; overlay.style.letterSpacing = (0.6 - o * 0.4) + 'em'; }
     container.style.opacity = t > 3.6 ? Math.max(0, 1 - (t - 3.6) / 0.4) : 1;
     renderer.render(scene, cam);
-    if (t < 4.0) raf = requestAnimationFrame(loop);
-    else { cancelAnimationFrame(raf); renderer.dispose(); pm.dispose(); container.remove(); onDone && onDone(); }
+    if (t < 4.0) raf = requestAnimationFrame(loop); else finish();
   }
   raf = requestAnimationFrame(loop);
+  }
 }

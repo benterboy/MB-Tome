@@ -1,5 +1,4 @@
 // MB You – Deine Geschichte · Bionik-Software · Michael Benter
-import { runSplash } from './splash.js';
 import * as AU from './audio.js';
 import { TEXTURES, FRAMES, PALETTES, texture, textureURL, illustration, cover, backCover, drawScene, canvas } from './art.js';
 import { GENRES, STYLES, LENGTHS } from './genres.js';
@@ -542,15 +541,23 @@ VIEWS.about = () => {
 };
 
 /* ---------------- Start ---------------- */
+let started = false;
 async function boot() {
+  const start = () => { if (started) return; started = true; window.__mbStarted = true; document.getElementById('splash')?.remove(); $('#app').classList.remove('hidden'); try { go('home', null, false); } catch (e) { showFatal(e); } };
+  setTimeout(start, 7000); // Sicherheitsnetz
+  try { await bootInner(start); } catch (e) { console.error(e); start(); }
+}
+function showFatal(e) { const d = document.createElement('pre'); d.style.cssText = 'position:fixed;left:8px;right:8px;bottom:8px;z-index:999;background:#300;color:#fdd;padding:10px;border-radius:8px;white-space:pre-wrap;font:12px monospace'; d.textContent = 'Fehler: ' + (e && (e.stack || e.message) || e); document.body.appendChild(d); }
+async function bootInner(start) {
   applyTheme(); matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => S.settings.theme === 'system' && applyTheme());
   AU.setVolumes(S.settings);
   if (isNative) { try { Cap.registerPlugin('App').addListener('backButton', back); } catch (e) {} if (S.settings.tts.engine) TTS.setEngine(S.settings.tts.engine).catch(() => {}); }
+  try { AU.setVolumes(S.settings); } catch (e) {}
   try { await Promise.race([Promise.all(['700 40px "Cinzel Decorative"', '40px "Great Vibes"', '40px "Cinzel"', '40px "Inter"'].map((f) => document.fonts.load(f))), pause(1500)]); } catch (e) {}
   AU.initAudio();
   const sp = $('#splash');
   const ctx = AU.audioCtx(); if (ctx && ctx.state !== 'running') { const hint = document.createElement('div'); hint.id = 'splashTap'; hint.textContent = '🔊 Tippen für Ton'; sp.appendChild(hint); sp.addEventListener('pointerdown', () => { ctx.resume().then(() => AU.playJingle()); hint.remove(); }, { once: true }); }
-  const start = () => { $('#app').classList.remove('hidden'); go('home', null, false); };
-  try { runSplash(sp, start); } catch (e) { console.error(e); sp.remove(); start(); }
+  try { AU.playJingle(); } catch (e) {}
+  try { const { runSplash } = await import('./splash.js'); runSplash(sp, start); } catch (e) { console.error('3D-Splash nicht verfügbar', e); setTimeout(start, 2500); }
 }
 boot();
