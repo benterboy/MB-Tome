@@ -1,8 +1,9 @@
 // Vorlesen: Unter Android über das native Plugin „MBSpeech“ (alle installierten TTS-Engines, z. B. Google, Samsung, MB Speaker),
 // im Browser über die Web Speech API.
 const Cap = window.Capacitor;
+const plugin = (n) => (Cap && typeof Cap.registerPlugin === 'function' ? Cap.registerPlugin(n) : Cap?.Plugins?.[n]);
 const native = !!(Cap && Cap.isNativePlatform && Cap.isNativePlatform());
-const MB = native ? Cap.registerPlugin('MBSpeech') : null;
+let MB = null; try { MB = native ? plugin('MBSpeech') : null; } catch (e) { console.warn('MBSpeech', e); }
 let webVoice = null;
 
 export const isNative = () => native;

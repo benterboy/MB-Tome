@@ -90,9 +90,9 @@ export async function exportPDF(story, design, photo, onProgress) {
 }
 
 export async function saveFile(name, base64, mime, webFallback) {
-  const Cap = window.Capacitor;
+  const Cap = window.Capacitor; const plugin = (n) => (typeof Cap?.registerPlugin === 'function' ? Cap.registerPlugin(n) : Cap?.Plugins?.[n]);
   if (Cap?.isNativePlatform?.()) {
-    const FS = Cap.registerPlugin('Filesystem'); const Share = Cap.registerPlugin('Share');
+    const FS = plugin('Filesystem'); const Share = plugin('Share');
     const r = await FS.writeFile({ path: name, data: base64, directory: 'CACHE' });
     try { await FS.writeFile({ path: 'MB You/' + name, data: base64, directory: 'DOCUMENTS', recursive: true }); } catch (e) {}
     await Share.share({ title: name, url: r.uri, dialogTitle: 'Teilen oder speichern' });

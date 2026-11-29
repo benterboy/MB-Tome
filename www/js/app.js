@@ -14,6 +14,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<
 const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch (e) { return d; } };
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { toast('Speicher voll – bitte alte Geschichten löschen.'); } };
 const Cap = window.Capacitor; const isNative = !!Cap?.isNativePlatform?.();
+const plugin = (n) => (Cap && typeof Cap.registerPlugin === 'function' ? Cap.registerPlugin(n) : Cap?.Plugins?.[n]);
 
 const ICONS = {
   back: '<path d="M15 18l-6-6 6-6"/>', play: '<path d="M7 4l13 8-13 8z"/>', pause: '<path d="M7 4h4v16H7zM14 4h4v16h-4z"/>', stop: '<rect x="6" y="6" width="12" height="12" rx="1"/>',
@@ -48,10 +49,10 @@ const story = () => S.stories.find((x) => x.id === S.cur);
 function applyTheme() {
   const t = S.settings.theme === 'system' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : S.settings.theme;
   document.documentElement.dataset.theme = t;
-  if (isNative) { try { const SB = Cap.registerPlugin('StatusBar'); SB.setStyle({ style: t === 'dark' ? 'DARK' : 'LIGHT' }); SB.setBackgroundColor({ color: t === 'dark' ? '#161b25' : '#ffffff' }); } catch (e) {} }
+  if (isNative) { try { const SB = plugin('StatusBar'); SB.setStyle({ style: t === 'dark' ? 'DARK' : 'LIGHT' }).catch(() => {}); SB.setBackgroundColor({ color: t === 'dark' ? '#161b25' : '#ffffff' }).catch(() => {}); } catch (e) {} }
 }
 function toast(msg, ms = 2600) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), ms); }
-function snd(k) { if (S.settings.uiSound) AU.ui(k); if (isNative && (k === 'ok' || k === 'magic')) { try { Cap.registerPlugin('Haptics').impact({ style: 'LIGHT' }); } catch (e) {} } }
+function snd(k) { if (S.settings.uiSound) AU.ui(k); if (isNative && (k === 'ok' || k === 'magic')) { try { plugin('Haptics').impact({ style: 'LIGHT' }).catch(() => {}); } catch (e) {} } }
 function loader(text, sub = '') { const d = document.createElement('div'); d.className = 'loader'; d.innerHTML = `<div><div class="quill"></div><div>${esc(text)}</div><p>${esc(sub)}</p></div>`; document.body.appendChild(d); return { set: (s) => { $('p', d).textContent = s; }, close: () => d.remove() }; }
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 document.addEventListener('pointerdown', () => AU.initAudio(), { once: false, passive: true });
@@ -60,7 +61,7 @@ document.addEventListener('click', (e) => { const b = e.target.closest('button,.
 function topbar(html) { $('#topbar').innerHTML = html; }
 function backBtn() { return `<button class="ib" data-act="back" aria-label="Zurück">${icon('back')}</button>`; }
 function go(view, arg, push = true) { stopReading(); closeSheet(); if (push && S.view) S.stack.push([S.view, S.arg]); S.view = view; S.arg = arg; $('#toolbar').classList.add('hidden'); $('#view').style.cssText = ''; $('#view').scrollTop = 0; VIEWS[view](arg); }
-function back() { if ($('#sheet').classList.contains('show')) return closeSheet(); const p = S.stack.pop(); if (p) { snd('back'); go(p[0], p[1], false); } else if (isNative) { try { Cap.registerPlugin('App').minimizeApp(); } catch (e) {} } }
+function back() { if ($('#sheet').classList.contains('show')) return closeSheet(); const p = S.stack.pop(); if (p) { snd('back'); go(p[0], p[1], false); } else if (isNative) { try { plugin('App').minimizeApp(); } catch (e) {} } }
 document.addEventListener('click', (e) => { const a = e.target.closest('[data-act]'); if (!a) return; const act = a.dataset.act; if (act === 'back') back(); else if (ACTS[act]) ACTS[act](a, e); });
 
 /* ---------------- Sheets ---------------- */
@@ -551,7 +552,7 @@ function showFatal(e) { const d = document.createElement('pre'); d.style.cssText
 async function bootInner(start) {
   applyTheme(); matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => S.settings.theme === 'system' && applyTheme());
   AU.setVolumes(S.settings);
-  if (isNative) { try { Cap.registerPlugin('App').addListener('backButton', back); } catch (e) {} if (S.settings.tts.engine) TTS.setEngine(S.settings.tts.engine).catch(() => {}); }
+  if (isNative) { try { plugin('App').addListener('backButton', back); } catch (e) {} if (S.settings.tts.engine) TTS.setEngine(S.settings.tts.engine).catch(() => {}); }
   try { AU.setVolumes(S.settings); } catch (e) {}
   try { await Promise.race([Promise.all(['700 40px "Cinzel Decorative"', '40px "Great Vibes"', '40px "Cinzel"', '40px "Inter"'].map((f) => document.fonts.load(f))), pause(1500)]); } catch (e) {}
   AU.initAudio();
