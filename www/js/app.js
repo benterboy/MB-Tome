@@ -1,0 +1,556 @@
+// MB You – Deine Geschichte · Bionik-Software · Michael Benter
+import { runSplash } from './splash.js';
+import * as AU from './audio.js';
+import { TEXTURES, FRAMES, PALETTES, texture, textureURL, illustration, cover, backCover, drawScene, canvas } from './art.js';
+import { GENRES, STYLES, LENGTHS } from './genres.js';
+import { generateStory, continueStory, makeSummary, makeBlurb, makeVita } from './engine.js';
+import { AI_DEFAULTS, aiGenerate, aiContinue, aiExtras, aiTest } from './ai.js';
+import * as TTS from './tts.js';
+import { exportPDF, saveFile, renderBook } from './book.js';
+
+const VERSION = '1.0.0';
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch (e) { return d; } };
+const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { toast('Speicher voll – bitte alte Geschichten löschen.'); } };
+const Cap = window.Capacitor; const isNative = !!Cap?.isNativePlatform?.();
+
+const ICONS = {
+  back: '<path d="M15 18l-6-6 6-6"/>', play: '<path d="M7 4l13 8-13 8z"/>', pause: '<path d="M7 4h4v16H7zM14 4h4v16h-4z"/>', stop: '<rect x="6" y="6" width="12" height="12" rx="1"/>',
+  music: '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>', plus: '<path d="M12 5v14M5 12h14"/>',
+  palette: '<circle cx="13.5" cy="6.5" r="1"/><circle cx="17.5" cy="10.5" r="1"/><circle cx="8.5" cy="7.5" r="1"/><circle cx="6.5" cy="12.5" r="1"/><path d="M12 2a10 10 0 000 20c1.1 0 2-.9 2-2 0-.5-.2-1-.5-1.3-.3-.4-.5-.8-.5-1.3 0-1.1.9-2 2-2h2.3A5.6 5.6 0 0022 9.9C22 5.5 17.5 2 12 2z"/>',
+  book: '<path d="M4 19.5A2.5 2.5 0 016.5 17H20V3H6.5A2.5 2.5 0 004 5.5z"/><path d="M4 19.5A2.5 2.5 0 006.5 22H20v-5"/>', more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
+  settings: '<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/>', info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/>',
+  trash: '<path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/>', image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/>',
+  sound: '<path d="M11 5L6 9H2v6h4l5 4z"/><path d="M15.5 8.5a5 5 0 010 7M19 5a10 10 0 010 14"/>', share: '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/>',
+  sparkle: '<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/>',
+  edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z"/>', length: '<path d="M21 10H3M21 6H3M21 14H3M21 18H3"/>', mic: '<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M19 10a7 7 0 01-14 0M12 17v5"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>', moon: '<path d="M21 12.8A9 9 0 1111.2 3a7 7 0 009.8 9.8z"/>',
+};
+const icon = (n) => `<svg viewBox="0 0 24 24">${ICONS[n] || ''}</svg>`;
+const ORN = '<svg class="orn" viewBox="0 0 160 14"><path d="M2 7H64M96 7H158" stroke="currentColor" stroke-width="1.4"/><rect x="74" y="1" width="12" height="12" transform="rotate(45 80 7)" fill="currentColor"/><circle cx="2" cy="7" r="2" fill="currentColor"/><circle cx="158" cy="7" r="2" fill="currentColor"/></svg>';
+
+const DEF_SETTINGS = { theme: 'system', uiSound: true, ui: 0.6, sfx: 0.8, music: 0.35, duckLevel: 0.3, track: 'gold', autoMusic: true, autoSfx: true, adultOk: false, ai: { ...AI_DEFAULTS }, tts: { engine: null, voice: '', rate: 1, pitch: 1 } };
+const DEF_DESIGN = { bg: 'parchment', font: 'EB Garamond', headFont: 'Cinzel', textColor: 'auto', accent: 'auto', size: 18, lh: 1.7, frame: 'baroque', tone: 'gold', dropcap: true, pageBg: 'ivory' };
+const BODY_FONTS = ['EB Garamond', 'Cormorant Garamond', 'Lora', 'Merriweather', 'Crimson Pro', 'Libre Baskerville', 'Playfair Display', 'IM Fell English', 'Courier Prime', 'Special Elite', 'Raleway', 'Josefin Sans', 'Montserrat', 'Inter', 'Dancing Script'];
+const HEAD_FONTS = ['Cinzel', 'Cinzel Decorative', 'Playfair Display', 'Abril Fatface', 'Great Vibes', 'Pinyon Script', 'Uncial Antiqua', 'Creepster', 'Bangers', 'Orbitron', 'Special Elite', 'IM Fell English', 'Dancing Script', 'Josefin Sans', 'Montserrat'];
+const COLORS = ['auto', '#231a10', '#1b2330', '#2b2b2b', '#3a1d14', '#0f2a1f', '#1d1a3a', '#efe6d2', '#f5f5f5', '#f3dfa6', '#d9e6ff', '#ffd9e2', '#c8ffef'];
+const ACCENTS = ['auto', '#9c6d1c', '#b8913a', '#8a1c2b', '#1d3557', '#2e6b4f', '#5b2a86', '#c2410c', '#0e7490', '#be185d', '#e0c27a'];
+const SFX_WORDS = { thunder: ['donner', 'gewitter', 'blitz'], rain: ['regen', 'regnete', 'tropf'], wind: ['wind', 'sturm', 'heulte'], door: ['tür', 'knarr'], knock: ['klopf'], steps: ['schritte', 'schritt'], heart: ['herz', 'herzschlag'], clock: ['uhr', 'tick', 'countdown'], church: ['glocke', 'kirchturm', 'läuteten'], wolf: ['wolf', 'kojote'], owl: ['eule'], birds: ['vögel', 'vogel', 'zwitscher', 'papagei'], waves: ['meer', 'wellen', 'brandung', 'strand', 'hafen'], fire: ['feuer', 'kamin', 'kerze', 'flamme', 'lagerfeuer'], glass: ['glas', 'scherben', 'zerbr'], magic: ['magie', 'zauber', 'runen', 'amulett', 'fee', 'leuchten'], sword: ['schwert', 'klinge'], ghost: ['geist', 'dunkelheit', 'wesen', 'schatten'], gallop: ['pferd', 'ritt', 'galopp', 'herde'], phone: ['telefon', 'handy', 'klingelte', 'anruf'], typewriter: ['schrieb', 'akte', 'brief'], applause: ['applaus', 'applaudier'], boing: ['schwein', 'sprung'], spaceship: ['raumschiff', 'signal', 'station', 'androide'], kiss: ['kuss', 'liebe', 'hand nahm'], splash: ['brunnen', 'wasser', 'platsch'], drone: ['angst', 'kälte', 'stille'] };
+
+const S = { settings: { ...DEF_SETTINGS, ...load('mbyou.settings', {}) }, stories: load('mbyou.stories', []), cur: null, draft: null, stack: [], reading: null, paused: false };
+S.settings.ai = { ...AI_DEFAULTS, ...(S.settings.ai || {}) }; S.settings.tts = { ...DEF_SETTINGS.tts, ...(S.settings.tts || {}) };
+const saveSettings = () => save('mbyou.settings', S.settings);
+const saveStories = () => save('mbyou.stories', S.stories);
+const story = () => S.stories.find((x) => x.id === S.cur);
+
+/* ---------------- Grundfunktionen ---------------- */
+function applyTheme() {
+  const t = S.settings.theme === 'system' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : S.settings.theme;
+  document.documentElement.dataset.theme = t;
+  if (isNative) { try { const SB = Cap.registerPlugin('StatusBar'); SB.setStyle({ style: t === 'dark' ? 'DARK' : 'LIGHT' }); SB.setBackgroundColor({ color: t === 'dark' ? '#161b25' : '#ffffff' }); } catch (e) {} }
+}
+function toast(msg, ms = 2600) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), ms); }
+function snd(k) { if (S.settings.uiSound) AU.ui(k); if (isNative && (k === 'ok' || k === 'magic')) { try { Cap.registerPlugin('Haptics').impact({ style: 'LIGHT' }); } catch (e) {} } }
+function loader(text, sub = '') { const d = document.createElement('div'); d.className = 'loader'; d.innerHTML = `<div><div class="quill"></div><div>${esc(text)}</div><p>${esc(sub)}</p></div>`; document.body.appendChild(d); return { set: (s) => { $('p', d).textContent = s; }, close: () => d.remove() }; }
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+document.addEventListener('pointerdown', () => AU.initAudio(), { once: false, passive: true });
+document.addEventListener('click', (e) => { const b = e.target.closest('button,.chip,.tile,.stylecard,.track,.book'); if (b && !b.dataset.silent) snd('click'); }, true);
+
+function topbar(html) { $('#topbar').innerHTML = html; }
+function backBtn() { return `<button class="ib" data-act="back" aria-label="Zurück">${icon('back')}</button>`; }
+function go(view, arg, push = true) { stopReading(); closeSheet(); if (push && S.view) S.stack.push([S.view, S.arg]); S.view = view; S.arg = arg; $('#toolbar').classList.add('hidden'); $('#view').style.cssText = ''; $('#view').scrollTop = 0; VIEWS[view](arg); }
+function back() { if ($('#sheet').classList.contains('show')) return closeSheet(); const p = S.stack.pop(); if (p) { snd('back'); go(p[0], p[1], false); } else if (isNative) { try { Cap.registerPlugin('App').minimizeApp(); } catch (e) {} } }
+document.addEventListener('click', (e) => { const a = e.target.closest('[data-act]'); if (!a) return; const act = a.dataset.act; if (act === 'back') back(); else if (ACTS[act]) ACTS[act](a, e); });
+
+/* ---------------- Sheets ---------------- */
+function openSheet(html, mount) {
+  const sh = $('#sheet'), sc = $('#scrim'); sh.innerHTML = `<div class="grab"></div>${html}`; sc.classList.remove('hidden');
+  requestAnimationFrame(() => { sc.classList.add('show'); sh.classList.add('show'); }); sh.scrollTop = 0; mount && mount(sh); snd('page');
+}
+function closeSheet() { const sh = $('#sheet'), sc = $('#scrim'); sh.classList.remove('show'); sc.classList.remove('show'); setTimeout(() => sc.classList.add('hidden'), 250); }
+$('#scrim').addEventListener('click', closeSheet);
+let dragY = null; $('#sheet').addEventListener('touchstart', (e) => { if ($('#sheet').scrollTop <= 0 && e.target.closest('.grab, h2')) dragY = e.touches[0].clientY; }, { passive: true });
+$('#sheet').addEventListener('touchmove', (e) => { if (dragY !== null && e.touches[0].clientY - dragY > 80) { dragY = null; closeSheet(); } }, { passive: true });
+$('#sheet').addEventListener('touchend', () => (dragY = null));
+function tabs(names, active, onSel) { return `<div class="tabs">${names.map(([k, n]) => `<button data-tab="${k}" class="${k === active ? 'on' : ''}">${n}</button>`).join('')}</div>`; }
+function bindTabs(root, fn) { $$('[data-tab]', root).forEach((b) => b.onclick = () => { $$('[data-tab]', root).forEach((x) => x.classList.toggle('on', x === b)); fn(b.dataset.tab); }); }
+function range(id, label, min, max, step, val, fmt = (v) => v) { return `<label class="f"><span>${label}</span><div class="range"><input type="range" id="${id}" min="${min}" max="${max}" step="${step}" value="${val}"><output>${fmt(val)}</output></div></label>`; }
+function bindRange(root, id, fn, fmt = (v) => v) { const i = $('#' + id, root); i.oninput = () => { i.nextElementSibling.textContent = fmt(+i.value); fn(+i.value); }; }
+
+/* ---------------- Ansichten ---------------- */
+const VIEWS = {};
+VIEWS.home = () => {
+  topbar(`<div class="brand"><div class="mono">MB</div><div><h1>MB You</h1><small>Deine Geschichte</small></div></div>
+    <button class="ib" data-act="theme" aria-label="Hell/Dunkel">${icon(document.documentElement.dataset.theme === 'dark' ? 'sun' : 'moon')}</button>
+    <button class="ib" data-act="settings" aria-label="Einstellungen">${icon('settings')}</button><button class="ib" data-act="about" aria-label="Über">${icon('info')}</button>`);
+  const lib = S.stories.slice().sort((a, b) => b.updated - a.updated);
+  $('#view').innerHTML = `
+    <div class="hero" id="heroArt"><h2>Erzähl mir von dir …</h2><p>Ein paar Worte genügen – MB You webt daraus deine ganz persönliche Geschichte, mit Cover, Bildern, Klang und Stimme.</p>
+      <div class="row"><button class="btn gold" data-act="newStory">${icon('sparkle')} Neue Geschichte</button></div></div>
+    <div class="sec-title">Deine Bibliothek (${lib.length})</div>
+    ${lib.length ? `<div class="lib">${lib.map((s) => `<div class="book" data-open="${s.id}"><div class="cv">${s.cover?.thumb ? `<img src="${s.cover.thumb}" alt="">` : ''}</div><b>${esc(s.title)}</b><small>${s.genres.map((g) => GENRES[g]?.icon || '').join(' ')} · ${new Date(s.updated).toLocaleDateString('de-DE')}</small></div>`).join('')}</div>`
+      : `<div class="card center muted">Noch keine Geschichten. Tippe auf <b>Neue Geschichte</b> und lass dich überraschen.</div>`}
+    <div class="sec-title">Genres</div><div class="chips">${Object.values(GENRES).map((g) => `<span class="chip" data-silent="1">${g.icon} ${g.name}</span>`).join('')}</div>`;
+  const hc = canvas(900, 520); drawScene(hc.getContext('2d'), 900, 520, { genre: ['fantasy', 'romance', 'adventure', 'poetic', 'mystery'][new Date().getDate() % 5], seed: 'home' + new Date().toDateString() }); $('#heroArt').prepend(hc);
+  $$('[data-open]').forEach((b) => b.onclick = () => { S.cur = b.dataset.open; go('reader'); });
+  lib.filter((s) => !s.cover?.thumb).forEach((s) => setTimeout(() => { makeThumb(s); saveStories(); const im = $(`[data-open="${s.id}"] .cv`); if (im) im.innerHTML = `<img src="${s.cover.thumb}">`; }, 50));
+};
+
+function makeThumb(s) { s.cover = s.cover || {}; const c = cover({ title: s.title, subtitle: s.subtitle, author: s.author?.name, genre: s.genres[0], seed: s.seed + (s.cover.reseed || ''), text: s.hero.place + ' ' + s.hero.keywords, bg: s.cover.bg || 'leatherNv', frame: s.cover.frame || GENRES[s.genres[0]]?.frame || 'deco', font: s.cover.font || 'Cinzel', tone: s.design?.tone || 'gold', w: 600, h: 900 }); const t = canvas(300, 450); t.getContext('2d').drawImage(c, 0, 0, 300, 450); s.cover.thumb = t.toDataURL('image/jpeg', 0.8); return c; }
+
+/* ---------- Assistent ---------- */
+VIEWS.wizard = (step = 0) => {
+  const d = S.draft; const useAI = S.settings.ai.provider !== 'off';
+  topbar(`${backBtn()}<h1>Neue Geschichte</h1><span class="muted" style="font-size:12px;padding-right:8px">Schritt ${step + 1}/3</span>`);
+  const steps = `<div class="steps">${[0, 1, 2].map((i) => `<i class="${i <= step ? 'on' : ''}"></i>`).join('')}</div>`;
+  let body = '';
+  if (step === 0) {
+    const h = d.hero; const f = (k, l, ph, type = 'text') => `<label class="f"><span>${l}</span><input class="inp" data-h="${k}" type="${type}" value="${esc(h[k])}" placeholder="${esc(ph)}"></label>`;
+    body = `<h2 style="font-size:20px;margin-bottom:4px">Wer ist die Hauptfigur?</h2><p class="muted" style="margin-top:0">Wenige Worte reichen – alles ist optional außer dem Namen.</p>
+      <div class="card">${f('name', 'Name *', 'z. B. Michael')}
+        <label class="f"><span>Geschlecht</span><div class="seg" id="gender"><button data-g="f" class="${h.gender !== 'm' ? 'on' : ''}">weiblich</button><button data-g="m" class="${h.gender === 'm' ? 'on' : ''}">männlich</button></div></label>
+        <div class="grid2">${f('age', 'Alter', 'z. B. 42', 'number')}${f('job', 'Beruf', 'z. B. Tischler')}</div>
+        ${f('place', 'Wohnort / Schauplatz', 'z. B. Hamburg, am Meer')}${f('traits', 'Eigenschaften (Adjektive)', 'z. B. mutig, verträumt, humorvoll')}
+        ${f('hobby', 'Leidenschaft / Hobby', 'z. B. Segeln und alte Musik')}${f('dream', 'Großer Traum', 'z. B. einmal um die Welt segeln')}
+        ${f('companion', 'Begleiter (Mensch oder Tier)', 'z. B. ihr Hund Bruno')}${f('keywords', 'Stichworte für die Handlung', 'z. B. Leuchtturm, Brief, Geheimnis')}</div>`;
+  } else if (step === 1) {
+    body = `<h2 style="font-size:20px;margin-bottom:4px">Welche Welten?</h2><p class="muted" style="margin-top:0">Wähle ein oder mehrere Genres – sie werden miteinander verwoben.</p>
+      <div class="chips" id="genres">${Object.entries(GENRES).map(([k, g]) => `<button class="chip ${d.genres.includes(k) ? 'on' : ''}" data-g="${k}">${g.icon} ${g.name}</button>`).join('')}</div>
+      <p class="muted" style="font-size:12.5px;margin-top:16px">Tipp: Im Leser kannst du jederzeit weitere Genres hinzufügen – die Geschichte entwickelt sich dann weiter.</p>`;
+  } else {
+    body = `<h2 style="font-size:20px;margin-bottom:10px">Stil & Länge</h2>
+      <div class="sec-title">Erzählstil</div><div class="grid2" id="styles">${Object.entries(STYLES).map(([k, s]) => `<div class="stylecard ${d.style === k ? 'on' : ''}" data-s="${k}"><b>${s.name}</b><small>${s.desc}</small></div>`).join('')}</div>
+      <div class="sec-title">Länge</div><div class="seg" id="len">${Object.entries(LENGTHS).map(([k, l]) => `<button data-l="${k}" class="${d.length === k ? 'on' : ''}">${l.name}<br><small style="font-weight:400">${l.chapters} Kapitel</small></button>`).join('')}</div>
+      <p class="muted" style="font-size:12px">Die Länge kannst du später im Leser jederzeit ändern.</p>
+      <div class="sec-title">Feinschliff</div><div class="card">
+        <label class="f"><span>Eigener Titel (optional)</span><input class="inp" id="dTitle" value="${esc(d.title)}" placeholder="wird sonst automatisch erfunden"></label>
+        <label class="f"><span>Autor/in (für Cover & Vita)</span><input class="inp" id="dAuthor" value="${esc(d.author.name)}" placeholder="dein Name"></label>
+        ${useAI ? `<label class="f"><span>Schreibmodus</span><div class="seg" id="mode"><button data-m="ai" class="${d.mode !== 'offline' ? 'on' : ''}">✨ KI-Autor</button><button data-m="offline" class="${d.mode === 'offline' ? 'on' : ''}">Offline-Erzähler</button></div></label>
+        <label class="f"><span>Perspektive (KI)</span><div class="seg" id="pov"><button data-p="er" class="${d.pov !== 'ich' ? 'on' : ''}">Er/Sie</button><button data-p="ich" class="${d.pov === 'ich' ? 'on' : ''}">Ich-Erzähler</button></div></label>` : `<p class="muted" style="font-size:12px;margin:0">Offline-Erzähler aktiv. Für frei formulierte Geschichten kannst du in den Einstellungen einen KI-Autor verbinden.</p>`}
+      </div>`;
+  }
+  $('#view').innerHTML = steps + body + `<div class="footer-actions">${step > 0 ? `<button class="btn ghost" data-act="wizPrev">Zurück</button>` : ''}<button class="btn ${step === 2 ? 'gold' : ''} grow" data-act="wizNext">${step === 2 ? icon('sparkle') + ' Geschichte erschaffen' : 'Weiter'}</button></div>`;
+  const v = $('#view');
+  $$('[data-h]', v).forEach((i) => i.oninput = () => (d.hero[i.dataset.h] = i.value));
+  $$('#gender button', v).forEach((b) => b.onclick = () => { d.hero.gender = b.dataset.g; $$('#gender button', v).forEach((x) => x.classList.toggle('on', x === b)); });
+  $$('#genres .chip', v).forEach((b) => b.onclick = () => toggleGenre(b.dataset.g, d.genres, () => b.classList.toggle('on', d.genres.includes(b.dataset.g))));
+  $$('#styles .stylecard', v).forEach((b) => b.onclick = () => { d.style = b.dataset.s; $$('#styles .stylecard', v).forEach((x) => x.classList.toggle('on', x === b)); });
+  $$('#len button', v).forEach((b) => b.onclick = () => { d.length = b.dataset.l; $$('#len button', v).forEach((x) => x.classList.toggle('on', x === b)); });
+  $$('#mode button', v).forEach((b) => b.onclick = () => { d.mode = b.dataset.m; $$('#mode button', v).forEach((x) => x.classList.toggle('on', x === b)); });
+  $$('#pov button', v).forEach((b) => b.onclick = () => { d.pov = b.dataset.p; $$('#pov button', v).forEach((x) => x.classList.toggle('on', x === b)); });
+  const t = $('#dTitle', v); if (t) t.oninput = () => (d.title = t.value); const a = $('#dAuthor', v); if (a) a.oninput = () => (d.author.name = a.value);
+  S.wizStep = step;
+};
+
+function toggleGenre(g, arr, after) {
+  const doIt = () => { const i = arr.indexOf(g); if (i >= 0) arr.splice(i, 1); else arr.push(g); after(); };
+  if (GENRES[g].adult && !arr.includes(g) && !S.settings.adultOk) {
+    openSheet(`<h2>🔞 Nur für Erwachsene</h2><div class="age-gate">Das Genre „Erotik“ erzeugt sinnliche Inhalte für Erwachsene (geschmackvoll, ohne explizite Darstellung). Bitte bestätige, dass du mindestens 18 Jahre alt bist.</div>
+      <div class="row" style="margin-top:14px"><button class="btn ghost grow" id="ageNo">Abbrechen</button><button class="btn grow" id="ageYes">Ich bin 18+</button></div>`, (sh) => {
+      $('#ageNo', sh).onclick = closeSheet; $('#ageYes', sh).onclick = () => { S.settings.adultOk = true; saveSettings(); closeSheet(); doIt(); };
+    }); return;
+  }
+  doIt();
+}
+
+/* ---------- Leser ---------- */
+const illuCache = new Map();
+function illuURL(p, s) { const k = JSON.stringify(p.img) + p.text.length; if (illuCache.has(k)) return illuCache.get(k); const c = illustration({ genre: p.img.genre, seed: p.img.seed, text: p.text + ' ' + s.hero.place, frame: p.img.frame, tone: p.img.tone || s.design.tone, w: 900, h: 640 }); const u = c.toDataURL('image/jpeg', 0.88); illuCache.set(k, u); return u; }
+
+function designVars(s) {
+  const D = s.design; const light = !!TEXTURES[D.bg]?.light;
+  return { color: D.textColor === 'auto' ? (light ? '#231a10' : '#efe6d2') : D.textColor, accent: D.accent === 'auto' ? (light ? '#8a6418' : '#e0c27a') : D.accent, light };
+}
+function applyDesign() {
+  const s = story(); const D = s.design; const v = $('#view'); const dv = designVars(s);
+  v.style.backgroundImage = `url(${textureURL(D.bg, 512, 512, s.seed)})`; v.style.backgroundSize = '512px'; v.style.backgroundColor = dv.light ? '#efe6d2' : '#111';
+  const p = $('.paper', v); if (!p) return;
+  Object.assign(p.style, { color: dv.color, fontFamily: `"${D.font}", serif`, fontSize: D.size + 'px' }); p.style.setProperty('--lh', D.lh); p.style.setProperty('--accent', dv.accent); p.style.setProperty('--dropfont', `"${D.headFont}"`);
+  $$('h2,h3', p).forEach((h) => (h.style.fontFamily = `"${D.headFont}", serif`)); $$('.orn,.kap', p).forEach((o) => (o.style.color = dv.accent));
+  $$('.p.first', p).forEach((x) => x.classList.toggle('dropcap', !!D.dropcap));
+}
+
+VIEWS.reader = () => {
+  const s = story(); if (!s) return go('home');
+  topbar(`${backBtn()}<h1>${esc(s.title)}</h1><button class="ib" data-act="more" aria-label="Mehr">${icon('more')}</button>`);
+  renderStory();
+  $('#toolbar').classList.remove('hidden');
+  $('#toolbar').innerHTML = [['read', 'play', 'Vorlesen'], ['music', 'music', 'Musik'], ['cont', 'plus', 'Weiter'], ['design', 'palette', 'Design'], ['bookx', 'book', 'Buch']].map(([a, i, l]) => `<button class="tool" data-act="${a}" id="tb_${a}">${icon(i)}${l}</button>`).join('');
+  updateReadBtn();
+};
+
+function renderStory(scrollTo) {
+  const s = story(); const v = $('#view');
+  v.innerHTML = `<article class="paper"><div class="ttl"><small>${s.genres.map((g) => GENRES[g]?.name).join(' · ')}</small><h2>${esc(s.title)}</h2>${s.subtitle ? `<div style="font-style:italic;opacity:.8;margin-top:6px">${esc(s.subtitle)}</div>` : ''}${ORN}<small>${esc(s.author?.name || '')}</small></div>
+    ${s.chapters.map((c, ci) => `<section class="chapter" id="ch${ci}"><div class="kap">Kapitel ${ci + 1}</div><h3>${esc(c.title)}</h3>${ORN}
+      ${((fi) => c.paras.map((p, pi) => `${p.img ? `<img class="illu" data-ci="${ci}" data-pi="${pi}" alt="Illustration" loading="lazy">` : ''}<p class="p ${pi === fi ? 'first' : ''}" data-ci="${ci}" data-pi="${pi}">${esc(p.text)}${p.sfx?.length ? `<span class="badges">${p.sfx.map((x) => `<span class="badge" data-sfx="${x}">${AU.SFX[x]?.icon} ${AU.SFX[x]?.name}</span>`).join('')}</span>` : ''}</p>`).join(''))(Math.max(0, c.paras.findIndex((p) => p.text.length > 80)))}
+    </section>`).join('')}
+    <div class="center" style="margin:30px 0 10px">${ORN}<div style="font-family:var(--head);letter-spacing:.3em;font-size:13px;opacity:.7">ENDE … ODER?</div>
+    <button class="btn gold" style="margin-top:16px" data-act="cont">${icon('plus')} Geschichte weiterentwickeln</button></div></article>`;
+  applyDesign();
+  const io = new IntersectionObserver((ents) => ents.forEach((e) => { if (e.isIntersecting) { const im = e.target; io.unobserve(im); const p = s.chapters[im.dataset.ci].paras[im.dataset.pi]; setTimeout(() => (im.src = illuURL(p, s)), 10); } }), { rootMargin: '400px' });
+  $$('.illu', v).forEach((im) => io.observe(im));
+  $$('.p', v).forEach((p) => p.onclick = (e) => { if (e.target.closest('.badge')) { AU.playSfx(e.target.closest('.badge').dataset.sfx); return; } passageSheet(+p.dataset.ci, +p.dataset.pi); });
+  $$('.illu', v).forEach((im) => im.onclick = () => passageSheet(+im.dataset.ci, +im.dataset.pi));
+  if (scrollTo) { const el = $(scrollTo, v); if (el) setTimeout(() => el.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60); }
+}
+function persist() { const s = story(); s.updated = Date.now(); saveStories(); }
+
+function passageSheet(ci, pi) {
+  const s = story(); const p = s.chapters[ci].paras[pi]; const pel = $(`.p[data-ci="${ci}"][data-pi="${pi}"]`); $$('.p.sel').forEach((x) => x.classList.remove('sel')); pel?.classList.add('sel');
+  const g = s.chapters[ci].genres?.[0] || s.genres[0];
+  openSheet(`<h2>Passage gestalten</h2><p class="muted" style="margin-top:-6px;font-size:13px">„${esc(p.text.slice(0, 90))}…“</p>
+    ${tabs([['img', 'Grafik'], ['sfx', 'Soundeffekt'], ['txt', 'Text'], ['go', 'Vorlesen']], 'img')}<div id="pbody"></div>`, (sh) => {
+    const body = $('#pbody', sh);
+    const showImg = () => {
+      const cur = p.img || { genre: g, seed: s.seed + ci + '-' + pi, frame: s.design.frame, tone: s.design.tone };
+      body.innerHTML = `<canvas class="preview-canvas" id="ipv" width="900" height="640"></canvas>
+        <div class="sec-title">Motiv-Welt</div><div class="chips" id="ig">${Object.keys(PALETTES).map((k) => `<button class="chip ${cur.genre === k ? 'on' : ''}" data-k="${k}">${GENRES[k]?.icon || '🖼️'} ${GENRES[k]?.name || 'Biografie'}</button>`).join('')}</div>
+        <div class="sec-title">Rahmen</div><div class="chips" id="if">${Object.entries(FRAMES).map(([k, n]) => `<button class="chip ${cur.frame === k ? 'on' : ''}" data-k="${k}">${n}</button>`).join('')}</div>
+        <div class="sec-title">Veredelung</div><div class="seg" id="it">${[['gold', 'Gold'], ['silver', 'Silber'], ['copper', 'Kupfer']].map(([k, n]) => `<button data-k="${k}" class="${cur.tone === k ? 'on' : ''}">${n}</button>`).join('')}</div>
+        <div class="row" style="margin-top:16px"><button class="btn ghost" id="iNew">${icon('sparkle')} Neue Variante</button>${p.img ? `<button class="btn ghost" id="iDel">${icon('trash')}</button>` : ''}<button class="btn gold grow" id="iOk">${p.img ? 'Übernehmen' : 'Grafik einfügen'}</button></div>`;
+      const draw = () => { const c = illustration({ ...cur, text: p.text + ' ' + s.hero.place, w: 900, h: 640 }); $('#ipv', body).getContext('2d').drawImage(c, 0, 0); };
+      setTimeout(draw, 20);
+      const grp = (id, key) => $$(`#${id} [data-k]`, body).forEach((b) => b.onclick = () => { cur[key] = b.dataset.k; $$(`#${id} [data-k]`, body).forEach((x) => x.classList.toggle('on', x === b)); draw(); });
+      grp('ig', 'genre'); grp('if', 'frame'); grp('it', 'tone');
+      $('#iNew', body).onclick = () => { cur.seed = s.seed + Math.random().toString(36).slice(2, 7); snd('magic'); draw(); };
+      if ($('#iDel', body)) $('#iDel', body).onclick = () => { p.img = null; persist(); closeSheet(); renderStory(`#ch${ci}`); };
+      $('#iOk', body).onclick = () => { p.img = { ...cur }; persist(); snd('ok'); closeSheet(); renderStory(); setTimeout(() => $(`.illu[data-ci="${ci}"][data-pi="${pi}"]`)?.scrollIntoView({ block: 'center' }), 80); };
+    };
+    const showSfx = () => {
+      body.innerHTML = `<p class="muted" style="font-size:13px;margin-top:0">Antippen zum Probehören, Häkchen setzt den Effekt auf diese Passage. Beim Vorlesen erklingt er automatisch.</p>
+        <div class="chips">${Object.entries(AU.SFX).map(([k, x]) => `<button class="chip ${p.sfx?.includes(k) ? 'on' : ''}" data-k="${k}" data-silent="1">${x.icon} ${x.name}</button>`).join('')}</div>
+        <div class="row" style="margin-top:14px"><button class="btn ghost grow" id="sfxPrev">${icon('sound')} Auswahl anhören</button><button class="btn grow" id="sfxOk">Fertig</button></div>`;
+      $$('[data-k]', body).forEach((b) => b.onclick = () => { p.sfx = p.sfx || []; const k = b.dataset.k; const i = p.sfx.indexOf(k); if (i >= 0) p.sfx.splice(i, 1); else { p.sfx.push(k); AU.playSfx(k); } b.classList.toggle('on', p.sfx.includes(k)); });
+      $('#sfxPrev', body).onclick = () => (p.sfx || []).forEach((k, i) => setTimeout(() => AU.playSfx(k), i * 600));
+      $('#sfxOk', body).onclick = () => { persist(); closeSheet(); renderStory(); $(`.p[data-ci="${ci}"][data-pi="${pi}"]`)?.scrollIntoView({ block: 'center' }); };
+    };
+    const showTxt = () => {
+      body.innerHTML = `<textarea class="inp" id="ptxt" style="min-height:200px">${esc(p.text)}</textarea><div class="row" style="margin-top:12px"><button class="btn ghost" id="pDel">${icon('trash')} Absatz löschen</button><button class="btn grow" id="pSave">Speichern</button></div>`;
+      $('#pSave', body).onclick = () => { p.text = $('#ptxt', body).value; persist(); closeSheet(); renderStory(); };
+      $('#pDel', body).onclick = () => { s.chapters[ci].paras.splice(pi, 1); persist(); closeSheet(); renderStory(`#ch${ci}`); };
+    };
+    const showGo = () => { body.innerHTML = `<button class="btn block gold" id="rdHere">${icon('play')} Ab hier vorlesen</button>`; $('#rdHere', body).onclick = () => { closeSheet(); startReading(ci, pi); }; };
+    const map = { img: showImg, sfx: showSfx, txt: showTxt, go: showGo }; bindTabs(sh, (k) => map[k]()); showImg();
+  });
+}
+
+/* ---------- Vorlesen ---------- */
+function updateReadBtn() { const b = $('#tb_read'); if (!b) return; const on = !!S.reading; b.classList.toggle('on', on); b.innerHTML = `${icon(on ? (S.paused ? 'play' : 'pause') : 'play')}${on ? (S.paused ? 'Weiter' : 'Pause') : 'Vorlesen'}`; }
+async function startReading(ci = 0, pi = 0) {
+  stopReading(); const s = story(); const token = {}; S.reading = token; S.paused = false; S.pos = { ci, pi }; updateReadBtn();
+  AU.initAudio(); if (S.settings.autoMusic && !AU.musicPlaying()) AU.playMusic(GENRES[s.genres[0]]?.music || S.settings.track);
+  AU.duckMusic(true); const T = S.settings.tts;
+  try {
+    for (let c = ci; c < s.chapters.length; c++) {
+      if (pi === 0 || c > ci) { $(`#ch${c}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); await TTS.speak(`Kapitel ${c + 1}. ${s.chapters[c].title}.`, T); await pause(400); }
+      const paras = s.chapters[c].paras;
+      for (let p = c === ci ? pi : 0; p < paras.length; p++) {
+        if (S.reading !== token) return; S.pos = { ci: c, pi: p };
+        const el = $(`.p[data-ci="${c}"][data-pi="${p}"]`); $$('.p.reading').forEach((x) => x.classList.remove('reading')); el?.classList.add('reading'); el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        if (S.settings.autoSfx) (paras[p].sfx || []).forEach((k, i) => setTimeout(() => AU.playSfx(k), i * 700));
+        await TTS.speak(paras[p].text, T); if (S.reading !== token) return; await pause(250);
+      }
+    }
+    toast('Ende der Geschichte. ✨'); snd('done');
+  } finally { if (S.reading === token) { S.reading = null; AU.duckMusic(false); $$('.p.reading').forEach((x) => x.classList.remove('reading')); updateReadBtn(); } }
+}
+function stopReading() { if (!S.reading) return; S.reading = null; S.paused = false; TTS.stopSpeak(); AU.duckMusic(false); $$('.p.reading').forEach((x) => x.classList.remove('reading')); updateReadBtn(); }
+
+/* ---------- Aktionen ---------- */
+const ACTS = {
+  theme: () => { const cur = document.documentElement.dataset.theme; S.settings.theme = cur === 'dark' ? 'light' : 'dark'; saveSettings(); applyTheme(); snd('toggle'); VIEWS[S.view](S.arg); },
+  settings: () => go('settings'), about: () => go('about'),
+  newStory: () => { S.draft = { hero: { name: '', gender: 'f', age: '', job: '', place: '', traits: '', hobby: '', dream: '', companion: '', keywords: '' }, genres: [], style: 'classic', length: 'medium', title: '', author: { name: '' }, mode: 'ai', pov: 'er' }; go('wizard', 0); },
+  wizPrev: () => { snd('back'); VIEWS.wizard(S.wizStep - 1); $('#view').scrollTop = 0; },
+  wizNext: async () => {
+    const d = S.draft; const st = S.wizStep;
+    if (st === 0 && !d.hero.name.trim()) { snd('error'); return toast('Bitte gib mindestens einen Namen ein.'); }
+    if (st === 1 && !d.genres.length) { snd('error'); return toast('Wähle mindestens ein Genre.'); }
+    if (st < 2) { snd('ok'); VIEWS.wizard(st + 1); $('#view').scrollTop = 0; return; }
+    await createStory();
+  },
+  read: () => { if (!S.reading) return startReading(0, 0); if (S.paused) { S.paused = false; startReading(S.pos.ci, S.pos.pi); } else { const pos = S.pos; stopReading(); S.pos = pos; S.paused = true; S.reading = null; updateReadBtnPaused(); } },
+  music: () => musicSheet(), cont: () => continueSheet(), design: () => designSheet(), bookx: () => bookSheet(), more: () => moreSheet(),
+};
+function updateReadBtnPaused() { const b = $('#tb_read'); b.classList.add('on'); b.innerHTML = `${icon('play')}Weiter`; b.dataset.act = 'resume'; }
+ACTS.resume = (b) => { b.dataset.act = 'read'; startReading(S.pos.ci, S.pos.pi); };
+
+async function createStory() {
+  const d = S.draft; const useAI = S.settings.ai.provider !== 'off' && d.mode !== 'offline';
+  const L = loader(useAI ? 'Der KI-Autor schreibt …' : 'Deine Geschichte entsteht …', 'Figuren werden zum Leben erweckt'); snd('magic');
+  const seed = Date.now().toString(36);
+  try {
+    let res;
+    if (useAI) res = await aiGenerate(S.settings.ai, { hero: d.hero, genres: d.genres, style: d.style, length: d.length, title: d.title, pov: d.pov });
+    else { await pause(900); L.set('Kapitel werden gesetzt …'); res = generateStory({ hero: d.hero, genres: d.genres, style: d.style, length: d.length, title: d.title, seed }); await pause(700); }
+    const s = { id: 's' + seed, created: Date.now(), updated: Date.now(), seed, mode: useAI ? 'ai' : 'offline', hero: { ...d.hero }, genres: d.genres.slice(), style: d.style, length: d.length, pov: d.pov,
+      title: res.title, subtitle: '', chapters: res.chapters, ctxSnapshot: res.ctxSnapshot, usedKeys: res.usedKeys,
+      author: { name: d.author.name || '', date: new Date().toLocaleDateString('de-DE', { day: 'numeric', month: 'long', year: 'numeric' }), vita: '' },
+      design: { ...DEF_DESIGN, ...suggestDesign(d.genres[0]) }, cover: { bg: suggestDesign(d.genres[0]).coverBg, frame: GENRES[d.genres[0]].frame, font: suggestDesign(d.genres[0]).headFont } };
+    s.chapters[0].paras[0].img = { genre: d.genres[0], seed: seed + 'open', frame: GENRES[d.genres[0]].frame, tone: 'gold' };
+    makeThumb(s); S.stories.push(s); saveStories(); S.cur = s.id; L.close(); snd('done'); S.stack = [['home']]; go('reader', null, false);
+  } catch (e) { L.close(); snd('error'); toast(e.message || 'Fehler beim Erzeugen', 5000); console.error(e); }
+}
+function suggestDesign(g) {
+  return ({ horror: { bg: 'stone', headFont: 'Creepster', font: 'IM Fell English', coverBg: 'leatherBl' }, comedy: { bg: 'halftone', headFont: 'Bangers', font: 'Lora', coverBg: 'halftone' }, romance: { bg: 'watercolorR', headFont: 'Great Vibes', font: 'Cormorant Garamond', coverBg: 'leatherRd' },
+    erotic: { bg: 'velvet', headFont: 'Pinyon Script', font: 'Cormorant Garamond', coverBg: 'velvet' }, fantasy: { bg: 'parchment', headFont: 'Cinzel Decorative', font: 'EB Garamond', coverBg: 'leatherNv' }, scifi: { bg: 'circuit', headFont: 'Orbitron', font: 'Montserrat', coverBg: 'nebula' },
+    crime: { bg: 'paper', headFont: 'Special Elite', font: 'Courier Prime', coverBg: 'graphite' }, thriller: { bg: 'concrete', headFont: 'Montserrat', font: 'Merriweather', coverBg: 'leatherBl' }, adventure: { bg: 'parchment', headFont: 'Abril Fatface', font: 'Lora', coverBg: 'leatherBr' },
+    drama: { bg: 'linen', headFont: 'Playfair Display', font: 'Crimson Pro', coverBg: 'silkN' }, fairy: { bg: 'ivory', headFont: 'Uncial Antiqua', font: 'EB Garamond', coverBg: 'velvetG' }, western: { bg: 'sand', headFont: 'Abril Fatface', font: 'Special Elite', coverBg: 'leatherBr' },
+    mystery: { bg: 'damaskL', headFont: 'IM Fell English', font: 'Libre Baskerville', coverBg: 'damask' }, historical: { bg: 'parchment', headFont: 'Cinzel', font: 'IM Fell English', coverBg: 'leatherBr' }, dystopia: { bg: 'concrete', headFont: 'Orbitron', font: 'Josefin Sans', coverBg: 'graphite' },
+    kids: { bg: 'watercolorB', headFont: 'Bangers', font: 'Lora', coverBg: 'watercolorB' }, poetic: { bg: 'watercolorG', headFont: 'Pinyon Script', font: 'Cormorant Garamond', coverBg: 'silk' }, satire: { bg: 'paper', headFont: 'Abril Fatface', font: 'Libre Baskerville', coverBg: 'deco' }, biography: { bg: 'linen', headFont: 'Playfair Display', font: 'Crimson Pro', coverBg: 'leatherNv' } }[g]) || { bg: 'parchment', headFont: 'Cinzel', font: 'EB Garamond', coverBg: 'leatherNv' };
+}
+
+/* ---------- Fortsetzen ---------- */
+function continueSheet() {
+  const s = story(); const c = { genres: s.genres.slice(), style: s.style, text: '', person: '', place: '', size: 'short' };
+  openSheet(`<h2>Geschichte weiterentwickeln</h2><p class="muted" style="margin-top:-6px;font-size:13px">Füge neue Genres, Ereignisse, Figuren oder Orte hinzu – die Geschichte baut darauf auf.</p>
+    <div class="sec-title">Genres für die nächsten Kapitel</div><div class="chips" id="cg">${Object.entries(GENRES).map(([k, g]) => `<button class="chip ${c.genres.includes(k) ? 'on' : ''}" data-g="${k}">${g.icon} ${g.name}</button>`).join('')}</div>
+    <div class="sec-title">Neue Angaben</div>
+    <label class="f"><span>Was passiert als Nächstes?</span><textarea class="inp" id="cText" placeholder="z. B. Ein Sturm zieht auf und ein altes Geheimnis kommt ans Licht"></textarea></label>
+    <div class="grid2"><label class="f"><span>Neue Figur</span><input class="inp" id="cPerson" placeholder="z. B. eine Kapitänin namens Ida"></label><label class="f"><span>Neuer Ort</span><input class="inp" id="cPlace" placeholder="z. B. Lissabon"></label></div>
+    <label class="f"><span>Stil ab jetzt</span><select class="inp" id="cStyle">${Object.entries(STYLES).map(([k, x]) => `<option value="${k}" ${k === c.style ? 'selected' : ''}>${x.name}</option>`).join('')}</select></label>
+    <label class="f"><span>Umfang der Fortsetzung</span><div class="seg" id="cSize"><button data-k="short" class="on">1 Kapitel</button><button data-k="medium">2 Kapitel</button><button data-k="long">3 Kapitel</button></div></label>
+    <button class="btn gold block" id="cGo">${icon('sparkle')} Weiterschreiben</button>`, (sh) => {
+    $$('#cg .chip', sh).forEach((b) => b.onclick = () => toggleGenre(b.dataset.g, c.genres, () => b.classList.toggle('on', c.genres.includes(b.dataset.g))));
+    $$('#cSize button', sh).forEach((b) => b.onclick = () => { c.size = b.dataset.k; $$('#cSize button', sh).forEach((x) => x.classList.toggle('on', x === b)); });
+    $('#cGo', sh).onclick = async () => {
+      if (!c.genres.length) return toast('Mindestens ein Genre wählen.');
+      Object.assign(c, { text: $('#cText', sh).value, person: $('#cPerson', sh).value, place: $('#cPlace', sh).value, style: $('#cStyle', sh).value });
+      closeSheet(); const L = loader('Die Geschichte wächst …', 'neue Wendungen werden eingewoben'); snd('magic');
+      try {
+        const start = s.chapters.length; let res;
+        if (s.mode === 'ai' && S.settings.ai.provider !== 'off') res = await aiContinue(S.settings.ai, s, c);
+        else { await pause(800); res = continueStory(s, c); s.ctxSnapshot = res.ctxSnapshot; s.usedKeys = res.usedKeys; }
+        const ng = c.genres.find((g) => !s.genres.includes(g)) || c.genres[0];
+        res.chapters.forEach((ch) => (ch.cont = true)); s.chapters.push(...res.chapters);
+        s.genres = [...new Set([...s.genres, ...c.genres])]; s.continuations = [...(s.continuations || []), c];
+                s.chapters[start].paras[Math.min(1, s.chapters[start].paras.length - 1)].img = { genre: ng, seed: s.seed + 'c' + start, frame: s.design.frame, tone: s.design.tone };
+        persist(); L.close(); snd('done'); renderStory(`#ch${start}`);
+      } catch (e) { L.close(); snd('error'); toast(e.message, 5000); }
+    };
+  });
+}
+
+/* ---------- Mehr: Länge, Auto-Effekte, Löschen ---------- */
+function moreSheet() {
+  const s = story();
+  openSheet(`<h2>Geschichte</h2>
+    <div class="sec-title">Länge ändern</div><div class="seg" id="mLen">${Object.entries(LENGTHS).map(([k, l]) => `<button data-k="${k}" class="${s.length === k ? 'on' : ''}">${l.name}</button>`).join('')}</div>
+    <p class="muted" style="font-size:12px">Der Grundteil wird in der neuen Länge neu erzählt. Deine Fortsetzungen bleiben erhalten.</p>
+    <button class="list-btn" id="mSfx">${icon('sound')} Soundeffekte automatisch vorschlagen</button>
+    <button class="list-btn" id="mImg">${icon('image')} Illustration an jeden Kapitelanfang</button>
+    <button class="list-btn" id="mClr">${icon('trash')} Alle Effekte & Grafiken entfernen</button>
+    <button class="list-btn" id="mTitle">${icon('edit')} Titel bearbeiten</button>
+    <button class="list-btn" id="mTxt">${icon('share')} Als Text teilen</button>
+    <button class="list-btn" id="mDel" style="color:var(--danger)">${icon('trash')} Geschichte löschen</button>`, (sh) => {
+    $$('#mLen button', sh).forEach((b) => b.onclick = async () => {
+      const len = b.dataset.k; if (len === s.length) return; closeSheet(); const L = loader('Neu erzählt in „' + LENGTHS[len].name + '“ …');
+      try {
+        const conts = s.chapters.filter((c) => c.cont); let res;
+        if (s.mode === 'ai' && S.settings.ai.provider !== 'off') res = await aiGenerate(S.settings.ai, { hero: s.hero, genres: s.genres.slice(0, 3), style: s.style, length: len, title: s.title, pov: s.pov });
+        else { await pause(600); res = generateStory({ hero: s.hero, genres: s.genres.slice(0, Math.max(1, s.genres.length - (s.continuations?.length ? 1 : 0))), style: s.style, length: len, title: s.title, seed: s.seed }); s.ctxSnapshot = res.ctxSnapshot; s.usedKeys = res.usedKeys; }
+        res.chapters[0].paras[0].img = { genre: s.genres[0], seed: s.seed + 'open', frame: s.design.frame, tone: s.design.tone };
+        s.chapters = [...res.chapters, ...conts]; s.length = len; persist(); L.close(); snd('done'); renderStory();
+      } catch (e) { L.close(); toast(e.message, 5000); }
+    });
+    $('#mSfx', sh).onclick = () => { let n = 0; s.chapters.forEach((c) => c.paras.forEach((p) => { const t = p.text.toLowerCase(); p.sfx = p.sfx || []; for (const [k, ws] of Object.entries(SFX_WORDS)) if (p.sfx.length < 2 && !p.sfx.includes(k) && ws.some((w) => t.includes(w))) { p.sfx.push(k); n++; } })); persist(); closeSheet(); renderStory(); snd('magic'); toast(`${n} Soundeffekte passend gesetzt.`); };
+    $('#mImg', sh).onclick = () => { s.chapters.forEach((c, i) => { if (!c.paras.some((p) => p.img)) c.paras[0].img = { genre: c.genres?.[0] || s.genres[0], seed: s.seed + 'k' + i, frame: s.design.frame, tone: s.design.tone }; }); persist(); closeSheet(); renderStory(); snd('magic'); };
+    $('#mClr', sh).onclick = () => { s.chapters.forEach((c) => c.paras.forEach((p) => { p.sfx = []; p.img = null; })); persist(); closeSheet(); renderStory(); };
+    $('#mTitle', sh).onclick = () => { const t = prompt('Titel', s.title); if (t) { s.title = t; makeThumb(s); persist(); closeSheet(); VIEWS.reader(); } };
+    $('#mTxt', sh).onclick = async () => { const txt = `${s.title}\n${s.author?.name ? 'von ' + s.author.name + '\n' : ''}\n` + s.chapters.map((c, i) => `Kapitel ${i + 1}: ${c.title}\n\n${c.paras.map((p) => p.text).join('\n\n')}`).join('\n\n\n'); await saveFile(s.title.replace(/\W+/g, '_') + '.txt', btoa(unescape(encodeURIComponent(txt))), 'text/plain'); };
+    $('#mDel', sh).onclick = () => { if (confirm('Diese Geschichte wirklich löschen?')) { S.stories = S.stories.filter((x) => x.id !== s.id); saveStories(); closeSheet(); S.stack = []; go('home', null, false); } };
+  });
+}
+
+/* ---------- Musik & Vorlese-Einstellungen ---------- */
+async function musicSheet() {
+  const st = S.settings;
+  openSheet(`<h2>Klang & Stimme</h2>${tabs([['m', 'Begleitmusik'], ['v', 'Vorlesestimme']], 'm')}<div id="mb"></div>`, (sh) => {
+    const body = $('#mb', sh);
+    const showM = () => {
+      const cur = AU.musicPlaying();
+      body.innerHTML = AU.TRACKS.map((t) => `<div class="track ${cur === t.id ? 'on' : ''}" data-t="${t.id}"><div class="disc"><i></i></div><div class="grow"><b>${t.name}</b><br><small class="muted">${t.desc}</small></div></div>`).join('') +
+        `<div class="row" style="margin:6px 0 4px"><label class="btn ghost small grow" style="cursor:pointer">🎵 Eigene Musikdatei<input type="file" accept="audio/*" id="mFile" hidden></label><button class="btn ghost small grow" id="mOff">${icon('stop')} Musik aus</button></div>
+        <div class="sec-title">Lautstärke</div>
+        ${range('vMusic', 'Begleitmusik', 0, 1, 0.01, st.music, (v) => Math.round(v * 100) + '%')}
+        ${range('vDuck', 'Musik während Sprache (Ducking)', 0.05, 1, 0.01, st.duckLevel, (v) => Math.round(v * 100) + '%')}
+        ${range('vSfx', 'Soundeffekte', 0, 1, 0.01, st.sfx, (v) => Math.round(v * 100) + '%')}
+        <label class="row" style="margin:8px 0"><input type="checkbox" id="aMusic" ${st.autoMusic ? 'checked' : ''}> <span>Beim Vorlesen passende Musik automatisch starten</span></label>
+        <label class="row"><input type="checkbox" id="aSfx" ${st.autoSfx ? 'checked' : ''}> <span>Soundeffekte beim Vorlesen abspielen</span></label>`;
+      $$('.track', body).forEach((t) => t.onclick = () => { AU.initAudio(); st.track = t.dataset.t; saveSettings(); AU.playMusic(t.dataset.t); $$('.track', body).forEach((x) => x.classList.toggle('on', x === t)); });
+      $('#mOff', body).onclick = () => { AU.stopMusic(); $$('.track', body).forEach((x) => x.classList.remove('on')); };
+      $('#mFile', body).onchange = (e) => { const f = e.target.files[0]; if (f) { AU.playMusicFile(f); $$('.track', body).forEach((x) => x.classList.remove('on')); toast('Eigene Musik läuft: ' + f.name); } };
+      const upd = () => { saveSettings(); AU.setVolumes(st); };
+      bindRange(body, 'vMusic', (v) => { st.music = v; upd(); }, (v) => Math.round(v * 100) + '%'); bindRange(body, 'vDuck', (v) => { st.duckLevel = v; upd(); }, (v) => Math.round(v * 100) + '%'); bindRange(body, 'vSfx', (v) => { st.sfx = v; upd(); AU.playSfx('magic'); }, (v) => Math.round(v * 100) + '%');
+      $('#aMusic', body).onchange = (e) => { st.autoMusic = e.target.checked; saveSettings(); }; $('#aSfx', body).onchange = (e) => { st.autoSfx = e.target.checked; saveSettings(); };
+    };
+    const showV = async () => {
+      body.innerHTML = '<p class="muted">Lade Sprach-Engines …</p>';
+      const { engines, current } = await TTS.getEngines(); const voices = await TTS.getVoices(); const T = st.tts;
+      body.innerHTML = `<label class="f"><span>Sprach-Engine</span><select class="inp" id="eng">${engines.map((e) => `<option value="${e.name}" ${(T.engine || current) === e.name ? 'selected' : ''}>${esc(e.label)}</option>`).join('')}</select></label>
+        <p class="muted" style="font-size:12px;margin-top:-4px">Alle auf dem Gerät installierten Engines erscheinen hier – z. B. Google, Samsung oder <b>MB Speaker</b>.</p>
+        <label class="f"><span>Stimme</span><select class="inp" id="voice"><option value="">Standard (Deutsch)</option>${voices.map((v) => `<option value="${esc(v.name)}" ${T.voice === v.name ? 'selected' : ''}>${esc(v.name)} · ${v.locale}${v.network ? ' · online' : ''}</option>`).join('')}</select></label>
+        ${range('vRate', 'Sprechtempo', 0.5, 1.6, 0.05, T.rate, (v) => v.toFixed(2) + '×')}${range('vPitch', 'Tonhöhe', 0.6, 1.5, 0.05, T.pitch, (v) => v.toFixed(2))}
+        <div class="row"><button class="btn grow" id="vTest">${icon('mic')} Stimme testen</button>${TTS.isNative() ? `<button class="btn ghost" id="vSet">Android-Einstellungen</button>` : ''}</div>
+        ${TTS.isNative() ? `<button class="list-btn" id="vInst">${icon('plus')} Weitere Stimmen installieren</button>` : ''}`;
+      $('#eng', body).onchange = async (e) => { T.engine = e.target.value; T.voice = ''; saveSettings(); if (TTS.isNative()) { toast('Engine wird geladen …'); await TTS.setEngine(T.engine); } showV(); };
+      $('#voice', body).onchange = (e) => { T.voice = e.target.value; saveSettings(); };
+      bindRange(body, 'vRate', (v) => { T.rate = v; saveSettings(); }, (v) => v.toFixed(2) + '×'); bindRange(body, 'vPitch', (v) => { T.pitch = v; saveSettings(); }, (v) => v.toFixed(2));
+      $('#vTest', body).onclick = async () => { AU.duckMusic(true); await TTS.speak(`Hallo, ich bin deine Vorlesestimme. Gemeinsam erzählen wir ${story()?.title ? '„' + story().title + '“' : 'deine Geschichte'}.`, T); AU.duckMusic(false); };
+      if ($('#vSet', body)) $('#vSet', body).onclick = TTS.openTtsSettings; if ($('#vInst', body)) $('#vInst', body).onclick = TTS.installVoices;
+    };
+    bindTabs(sh, (k) => (k === 'm' ? showM() : showV())); showM();
+  });
+}
+
+/* ---------- Design ---------- */
+function designSheet() {
+  const s = story(); const D = s.design; const upd = () => { persist(); applyDesign(); };
+  openSheet(`<h2>Design</h2>${tabs([['bg', 'Hintergrund'], ['font', 'Schrift'], ['col', 'Farben'], ['gfx', 'Grafik']], 'bg')}<div id="db"></div>`, (sh) => {
+    const body = $('#db', sh);
+    const views = {
+      bg: () => { body.innerHTML = `<div class="tiles">${Object.entries(TEXTURES).map(([k, t]) => `<div class="tile ${D.bg === k ? 'on' : ''}" data-k="${k}"><canvas width="128" height="128"></canvas><span>${t.name}</span></div>`).join('')}</div>`;
+        $$('.tile', body).forEach((t, i) => { setTimeout(() => $('canvas', t).getContext('2d').drawImage(texture(t.dataset.k, 128, 128, 'thumb'), 0, 0), i * 15); t.onclick = () => { D.bg = t.dataset.k; $$('.tile', body).forEach((x) => x.classList.toggle('on', x === t)); upd(); }; }); },
+      font: () => { body.innerHTML = `<div class="sec-title">Fließtext</div><div class="fontlist" id="bf">${BODY_FONTS.map((f) => `<button data-f="${f}" class="${D.font === f ? 'on' : ''}" style="font-family:'${f}'">Es war einmal<small>${f}</small></button>`).join('')}</div>
+        <div class="sec-title">Überschriften</div><div class="fontlist" id="hf">${HEAD_FONTS.map((f) => `<button data-f="${f}" class="${D.headFont === f ? 'on' : ''}" style="font-family:'${f}'">Kapitel I<small>${f}</small></button>`).join('')}</div>
+        <div class="sec-title">Satz</div>${range('fSize', 'Schriftgröße', 14, 28, 1, D.size, (v) => v + ' px')}${range('fLh', 'Zeilenabstand', 1.3, 2.2, 0.05, D.lh, (v) => v.toFixed(2))}
+        <label class="row"><input type="checkbox" id="fDrop" ${D.dropcap ? 'checked' : ''}> <span>Schmuck-Initiale am Kapitelanfang</span></label>`;
+        $$('#bf button', body).forEach((b) => b.onclick = () => { D.font = b.dataset.f; $$('#bf button', body).forEach((x) => x.classList.toggle('on', x === b)); upd(); });
+        $$('#hf button', body).forEach((b) => b.onclick = () => { D.headFont = b.dataset.f; $$('#hf button', body).forEach((x) => x.classList.toggle('on', x === b)); upd(); });
+        bindRange(body, 'fSize', (v) => { D.size = v; upd(); }, (v) => v + ' px'); bindRange(body, 'fLh', (v) => { D.lh = v; upd(); }, (v) => v.toFixed(2)); $('#fDrop', body).onchange = (e) => { D.dropcap = e.target.checked; upd(); }; },
+      col: () => { const sw = (arr, key) => `<div class="sw">${arr.map((c) => `<button data-c="${c}" class="${D[key] === c ? 'on' : ''}" style="background:${c === 'auto' ? 'conic-gradient(#231a10 0 50%,#efe6d2 0)' : c}" title="${c}"></button>`).join('')}<input type="color" data-key="${key}" value="${D[key] === 'auto' ? '#231a10' : D[key]}" style="width:38px;height:34px;border:0;background:none"></div>`;
+        body.innerHTML = `<div class="sec-title">Textfarbe</div>${sw(COLORS, 'textColor')}<div class="sec-title">Akzentfarbe (Initialen, Ornamente)</div>${sw(ACCENTS, 'accent')}
+          <div class="sec-title">Metall-Veredelung</div><div class="seg" id="tone">${[['gold', 'Gold'], ['silver', 'Silber'], ['copper', 'Kupfer']].map(([k, n]) => `<button data-k="${k}" class="${D.tone === k ? 'on' : ''}">${n}</button>`).join('')}</div>
+          <p class="muted" style="font-size:12px">„Auto“ wählt automatisch hell oder dunkel passend zum Hintergrund.</p>`;
+        $$('.sw', body).forEach((w) => { const key = $('input', w).dataset.key; $$('button', w).forEach((b) => b.onclick = () => { D[key] = b.dataset.c; $$('button', w).forEach((x) => x.classList.toggle('on', x === b)); upd(); }); $('input', w).oninput = (e) => { D[key] = e.target.value; $$('button', w).forEach((x) => x.classList.remove('on')); upd(); }; });
+        $$('#tone button', body).forEach((b) => b.onclick = () => { D.tone = b.dataset.k; $$('#tone button', body).forEach((x) => x.classList.toggle('on', x === b)); persist(); }); },
+      gfx: () => { body.innerHTML = `<div class="sec-title">Standard-Rahmen für neue Grafiken</div><div class="tiles" id="fr">${Object.entries(FRAMES).map(([k, n]) => `<div class="tile ${D.frame === k ? 'on' : ''}" data-k="${k}"><canvas width="180" height="180"></canvas><span>${n}</span></div>`).join('')}</div>
+        <button class="btn ghost block" style="margin-top:14px" id="applyAll">Rahmen auf alle Grafiken anwenden</button>`;
+        $$('#fr .tile', body).forEach((t, i) => { setTimeout(() => $('canvas', t).getContext('2d').drawImage(illustration({ genre: s.genres[0], seed: 'fr' + i, frame: t.dataset.k, tone: D.tone, w: 180, h: 180 }), 0, 0), i * 40); t.onclick = () => { D.frame = t.dataset.k; $$('#fr .tile', body).forEach((x) => x.classList.toggle('on', x === t)); persist(); }; });
+        $('#applyAll', body).onclick = () => { s.chapters.forEach((c) => c.paras.forEach((p) => { if (p.img) { p.img.frame = D.frame; p.img.tone = D.tone; } })); persist(); renderStory(); toast('Rahmen übernommen.'); }; },
+    };
+    bindTabs(sh, (k) => views[k]()); views.bg();
+  });
+}
+
+/* ---------- Buch: Cover, Rückseite, Inhaltsangabe, Autor, Export ---------- */
+let authorPhoto = null;
+async function photoImg(s) { if (!s.author?.photo) return null; const im = new Image(); im.src = s.author.photo; await im.decode().catch(() => {}); return im; }
+function bookSheet() {
+  const s = story(); s.cover = s.cover || {}; const useAI = s.mode === 'ai' && S.settings.ai.provider !== 'off';
+  openSheet(`<h2>Buch gestalten</h2>${tabs([['cv', 'Cover'], ['bk', 'Rückseite'], ['sum', 'Inhaltsangabe'], ['au', 'Autor'], ['ex', 'Export']], 'cv')}<div id="bb"></div>`, (sh) => {
+    const body = $('#bb', sh);
+    const views = {
+      cv: () => { body.innerHTML = `<canvas class="preview-canvas" id="cvp" width="600" height="900" style="max-width:300px;margin:0 auto"></canvas>
+        <label class="f" style="margin-top:14px"><span>Titel</span><input class="inp" id="cvT" value="${esc(s.title)}"></label><label class="f"><span>Untertitel</span><input class="inp" id="cvS" value="${esc(s.subtitle || '')}" placeholder="z. B. Ein Roman"></label>
+        <div class="sec-title">Einband</div><div class="tiles" id="cvBg">${Object.entries(TEXTURES).map(([k, t]) => `<div class="tile ${(s.cover.bg || 'leatherNv') === k ? 'on' : ''}" data-k="${k}"><canvas width="96" height="96"></canvas><span>${t.name}</span></div>`).join('')}</div>
+        <div class="sec-title">Bildrahmen</div><div class="chips" id="cvFr">${Object.entries(FRAMES).map(([k, n]) => `<button class="chip ${(s.cover.frame || 'deco') === k ? 'on' : ''}" data-k="${k}">${n}</button>`).join('')}</div>
+        <div class="sec-title">Titelschrift</div><div class="fontlist" id="cvF">${HEAD_FONTS.map((f) => `<button data-f="${f}" class="${(s.cover.font || 'Cinzel') === f ? 'on' : ''}" style="font-family:'${f}'">${esc(s.title.slice(0, 14))}<small>${f}</small></button>`).join('')}</div>
+        <button class="btn ghost block" id="cvNew" style="margin-top:14px">${icon('sparkle')} Neues Cover-Motiv</button>`;
+        const draw = () => { const c = makeThumb(s); $('#cvp', body).getContext('2d').drawImage(c, 0, 0); persist(); };
+        setTimeout(draw, 20);
+        $$('#cvBg .tile', body).forEach((t, i) => { setTimeout(() => $('canvas', t).getContext('2d').drawImage(texture(t.dataset.k, 96, 96, 'thumb'), 0, 0), i * 15); t.onclick = () => { s.cover.bg = t.dataset.k; $$('#cvBg .tile', body).forEach((x) => x.classList.toggle('on', x === t)); draw(); }; });
+        $$('#cvFr .chip', body).forEach((b) => b.onclick = () => { s.cover.frame = b.dataset.k; $$('#cvFr .chip', body).forEach((x) => x.classList.toggle('on', x === b)); draw(); });
+        $$('#cvF button', body).forEach((b) => b.onclick = () => { s.cover.font = b.dataset.f; $$('#cvF button', body).forEach((x) => x.classList.toggle('on', x === b)); draw(); });
+        $('#cvT', body).onchange = (e) => { s.title = e.target.value; draw(); }; $('#cvS', body).onchange = (e) => { s.subtitle = e.target.value; draw(); };
+        $('#cvNew', body).onclick = () => { s.cover.reseed = Math.random().toString(36).slice(2, 6); snd('magic'); draw(); }; },
+      bk: async () => { body.innerHTML = `<canvas class="preview-canvas" id="bkp" width="600" height="900" style="max-width:300px;margin:0 auto"></canvas>
+        <label class="f" style="margin-top:14px"><span>Kurzbeschreibung (Klappentext)</span><textarea class="inp" id="bkT" style="min-height:150px">${esc(s.blurb || '')}</textarea></label>
+        <button class="btn ghost block" id="bkGen">${icon('sparkle')} ${useAI ? 'Mit KI' : 'Automatisch'} erstellen</button>`;
+        const ph = await photoImg(s);
+        const draw = () => { const c = backCover({ title: s.title, blurb: s.blurb || '', author: s.author?.name, vita: s.author?.vita, date: s.author?.date, genre: s.genres[0], seed: s.seed, bg: s.cover.bg || 'leatherNv', font: s.cover.font || 'Cinzel', bodyFont: s.design.font, tone: s.design.tone, photo: ph, w: 600, h: 900 }); $('#bkp', body).getContext('2d').drawImage(c, 0, 0); };
+        setTimeout(draw, 20); $('#bkT', body).oninput = (e) => { s.blurb = e.target.value; persist(); clearTimeout(body._t); body._t = setTimeout(draw, 400); };
+        $('#bkGen', body).onclick = async () => { await genExtras(s, useAI, ['blurb']); $('#bkT', body).value = s.blurb; draw(); }; },
+      sum: () => { body.innerHTML = `<textarea class="inp" id="smT" style="min-height:260px">${esc(s.summary || '')}</textarea><button class="btn ghost block" id="smGen" style="margin-top:10px">${icon('sparkle')} Inhaltsangabe ${useAI ? 'mit KI' : 'automatisch'} erstellen</button>`;
+        $('#smT', body).oninput = (e) => { s.summary = e.target.value; persist(); }; $('#smGen', body).onclick = async () => { await genExtras(s, useAI, ['summary']); $('#smT', body).value = s.summary; }; },
+      au: () => { const a = s.author = s.author || {}; const f = (k, l, ph) => `<label class="f"><span>${l}</span><input class="inp" data-a="${k}" value="${esc(a[k] || '')}" placeholder="${ph}"></label>`;
+        body.innerHTML = `<div class="row" style="align-items:flex-start"><div style="width:96px;flex:none"><img id="auImg" src="${a.photo || ''}" style="width:96px;height:96px;border-radius:50%;object-fit:cover;background:var(--bg2);display:block"><label class="btn ghost small" style="margin-top:6px;width:96px;cursor:pointer">Foto<input type="file" accept="image/*" id="auF" hidden></label></div>
+          <div class="grow">${f('name', 'Autor/in', 'Vor- und Nachname')}<label class="f"><span>Datum</span><input class="inp" data-a="date" value="${esc(a.date || '')}"></label></div></div>
+          <div class="grid2">${f('born', 'Geboren', 'z. B. 1978 in Kiel')}${f('home', 'Lebt in', 'z. B. Hamburg')}</div>${f('job', 'Beruf', 'z. B. Softwareentwickler')}${f('likes', 'Inspiration', 'z. B. Musik, Natur und Technik')}${f('motto', 'Motto', 'z. B. Geschichten verbinden Menschen')}
+          <label class="f"><span>Kurzvita</span><textarea class="inp" id="auV">${esc(a.vita || '')}</textarea></label><button class="btn ghost block" id="auGen">${icon('sparkle')} Kurzvita ${useAI ? 'mit KI' : 'automatisch'} erstellen</button>`;
+        $$('[data-a]', body).forEach((i) => i.oninput = () => { a[i.dataset.a] = i.value; persist(); }); $('#auV', body).oninput = (e) => { a.vita = e.target.value; persist(); };
+        $('#auGen', body).onclick = async () => { if (useAI) await genExtras(s, true, ['vita']); else a.vita = makeVita(a); persist(); $('#auV', body).value = a.vita; snd('magic'); };
+        $('#auF', body).onchange = async (e) => { const file = e.target.files[0]; if (!file) return; const im = new Image(); im.src = URL.createObjectURL(file); await im.decode(); const c = canvas(320, 320); const m = Math.min(im.width, im.height); c.getContext('2d').drawImage(im, (im.width - m) / 2, (im.height - m) / 2, m, m, 0, 0, 320, 320); a.photo = c.toDataURL('image/jpeg', 0.85); $('#auImg', body).src = a.photo; persist(); }; },
+      ex: () => { body.innerHTML = `<p class="muted" style="margin-top:0;font-size:13px">Das Buch enthält Cover, Titelei, ${s.summary ? 'Inhaltsangabe, ' : ''}Inhaltsverzeichnis, alle Kapitel mit Grafiken, Autorenseite und Rückseite – gesetzt im Format A5.</p>
+        <button class="btn gold block" id="exPdf">${icon('book')} Als PDF-Buch exportieren</button>
+        <button class="list-btn" id="exCv">${icon('image')} Cover als Bild speichern</button><button class="list-btn" id="exBk">${icon('image')} Rückseite als Bild speichern</button><button class="list-btn" id="exPrev">${icon('book')} Buchseiten-Vorschau</button>`;
+        $('#exPdf', body).onclick = async () => { if (!s.summary) s.summary = makeSummary(s); if (!s.blurb) s.blurb = makeBlurb(s); if (!s.author.vita && s.author.name) s.author.vita = makeVita(s.author); persist();
+          const L = loader('Buch wird gesetzt …', 'Seiten werden veredelt'); await pause(60); try { const n = await exportPDF(s, s.design, await photoImg(s), (p) => L.set(Math.round(p * 100) + ' %')); L.close(); snd('done'); toast(`PDF mit ${n} Seiten erstellt.`); } catch (e) { L.close(); toast(e.message, 5000); } };
+        $('#exCv', body).onclick = async () => { const c = cover({ title: s.title, subtitle: s.subtitle, author: s.author?.name, genre: s.genres[0], seed: s.seed + (s.cover.reseed || ''), text: s.hero.place + ' ' + s.hero.keywords, bg: s.cover.bg || 'leatherNv', frame: s.cover.frame || 'deco', font: s.cover.font || 'Cinzel', tone: s.design.tone }); await saveFile('Cover_' + s.title.replace(/\W+/g, '_') + '.jpg', c.toDataURL('image/jpeg', 0.92).split(',')[1], 'image/jpeg'); };
+        $('#exBk', body).onclick = async () => { const c = backCover({ title: s.title, blurb: s.blurb || makeBlurb(s), author: s.author?.name, vita: s.author?.vita, date: s.author?.date, genre: s.genres[0], seed: s.seed, bg: s.cover.bg || 'leatherNv', font: s.cover.font || 'Cinzel', bodyFont: s.design.font, tone: s.design.tone, photo: await photoImg(s) }); await saveFile('Rueckseite_' + s.title.replace(/\W+/g, '_') + '.jpg', c.toDataURL('image/jpeg', 0.92).split(',')[1], 'image/jpeg'); };
+        $('#exPrev', body).onclick = async () => { const L = loader('Vorschau wird gesetzt …'); await pause(50); const pages = renderBook(s, s.design, await photoImg(s)); L.close(); body.innerHTML = `<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"></div>`; pages.forEach((p) => { p.style.width = '100%'; p.style.borderRadius = '4px'; p.style.boxShadow = 'var(--shadow)'; body.firstChild.appendChild(p); }); }; },
+    };
+    bindTabs(sh, (k) => views[k]()); views.cv();
+  });
+}
+async function genExtras(s, useAI, what) {
+  const L = loader('Wird formuliert …');
+  try {
+    if (useAI) { const r = await aiExtras(S.settings.ai, s, s.author || {}); if (what.includes('summary')) s.summary = r.summary; if (what.includes('blurb')) s.blurb = r.blurb; if (what.includes('vita')) s.author.vita = r.vita; if (!s.subtitle && r.subtitle) s.subtitle = r.subtitle; }
+    else { await pause(500); if (what.includes('summary')) s.summary = makeSummary(s); if (what.includes('blurb')) s.blurb = makeBlurb(s); if (what.includes('vita')) s.author.vita = makeVita(s.author); }
+    persist(); snd('magic');
+  } catch (e) { toast(e.message, 5000); } finally { L.close(); }
+}
+
+/* ---------- Einstellungen ---------- */
+VIEWS.settings = () => {
+  const st = S.settings; const ai = st.ai;
+  topbar(`${backBtn()}<h1>Einstellungen</h1>`);
+  $('#view').innerHTML = `
+    <div class="sec-title">Erscheinungsbild</div><div class="card"><div class="seg" id="th">${[['light', 'Hell'], ['dark', 'Dunkel'], ['system', 'System']].map(([k, n]) => `<button data-k="${k}" class="${st.theme === k ? 'on' : ''}">${n}</button>`).join('')}</div></div>
+    <div class="sec-title">Klang</div><div class="card"><label class="row" style="margin-bottom:10px"><input type="checkbox" id="uiS" ${st.uiSound ? 'checked' : ''}> <span>Bedienklänge</span></label>
+      ${range('uiV', 'Lautstärke Bedienklänge', 0, 1, 0.01, st.ui, (v) => Math.round(v * 100) + '%')}<button class="btn ghost small" id="jingle">Startmelodie anhören</button></div>
+    <div class="sec-title">KI-Autor (optional)</div><div class="card">
+      <p class="muted" style="margin-top:0;font-size:13px">Ohne KI arbeitet MB You komplett offline mit dem eingebauten Erzähler. Mit KI entstehen frei formulierte, individuelle Geschichten. Dein Schlüssel bleibt nur auf diesem Gerät.</p>
+      <label class="f"><span>Anbieter</span><select class="inp" id="aiP"><option value="off">Aus – Offline-Erzähler</option><option value="anthropic">Anthropic Claude</option><option value="openai">OpenAI-kompatibel (auch lokal)</option></select></label>
+      <div id="aiFields"></div></div>
+    <div class="sec-title">Vorlesen</div><div class="card"><p class="muted" style="margin-top:0;font-size:13px">MB You nutzt die Sprach-Engines deines Geräts. Zusätzlich installierte Engines wie <b>MB Speaker</b> werden automatisch erkannt und sind im Leser unter <b>Musik › Vorlesestimme</b> auswählbar.</p>
+      ${TTS.isNative() ? `<button class="btn ghost small" id="ttsSet">Android-Sprachausgabe öffnen</button>` : ''}</div>
+    <div class="sec-title">Daten</div><div class="card"><div class="kv"><span>Gespeicherte Geschichten</span><b>${S.stories.length}</b></div><div class="kv"><span>Version</span><b>${VERSION}</b></div>
+      <button class="btn ghost small" id="wipe" style="margin-top:12px;color:var(--danger)">Alle Geschichten löschen</button></div>`;
+  const v = $('#view');
+  $$('#th button', v).forEach((b) => b.onclick = () => { st.theme = b.dataset.k; saveSettings(); applyTheme(); $$('#th button', v).forEach((x) => x.classList.toggle('on', x === b)); });
+  $('#uiS', v).onchange = (e) => { st.uiSound = e.target.checked; saveSettings(); }; bindRange(v, 'uiV', (x) => { st.ui = x; saveSettings(); AU.setVolumes(st); AU.ui('ok'); }, (x) => Math.round(x * 100) + '%');
+  $('#jingle', v).onclick = () => AU.playJingle();
+  const sel = $('#aiP', v); sel.value = ai.provider;
+  const fields = () => { const f = $('#aiFields', v);
+    if (ai.provider === 'off') { f.innerHTML = ''; return; }
+    f.innerHTML = (ai.provider === 'openai' ? `<label class="f"><span>Basis-URL</span><input class="inp" id="aiU" value="${esc(ai.baseUrl)}"></label>` : '') +
+      `<label class="f"><span>API-Schlüssel</span><input class="inp" id="aiK" type="password" value="${esc(ai.key)}" placeholder="${ai.provider === 'anthropic' ? 'sk-ant-…' : 'optional bei lokalen Servern'}"></label>
+       <label class="f"><span>Modell</span><input class="inp" id="aiM" value="${esc(ai.provider === 'anthropic' ? ai.model : ai.oaModel)}"></label><button class="btn small" id="aiT">Verbindung testen</button>`;
+    $('#aiK', f).oninput = (e) => { ai.key = e.target.value.trim(); saveSettings(); }; $('#aiM', f).oninput = (e) => { ai[ai.provider === 'anthropic' ? 'model' : 'oaModel'] = e.target.value.trim(); saveSettings(); };
+    if ($('#aiU', f)) $('#aiU', f).oninput = (e) => { ai.baseUrl = e.target.value.trim(); saveSettings(); };
+    $('#aiT', f).onclick = async () => { const L = loader('Verbinde …'); try { await aiTest(ai); L.close(); snd('ok'); toast('Verbindung erfolgreich ✔'); } catch (e) { L.close(); snd('error'); toast(e.message, 5000); } }; };
+  sel.onchange = () => { ai.provider = sel.value; saveSettings(); fields(); }; fields();
+  if ($('#ttsSet', v)) $('#ttsSet', v).onclick = TTS.openTtsSettings;
+  $('#wipe', v).onclick = () => { if (confirm('Wirklich alle Geschichten löschen?')) { S.stories = []; saveStories(); toast('Gelöscht.'); VIEWS.settings(); } };
+};
+
+/* ---------- Über ---------- */
+VIEWS.about = () => {
+  topbar(`${backBtn()}<h1>Über MB You</h1>`);
+  $('#view').innerHTML = `<div class="card center" style="padding-top:22px">
+      <img class="about-photo" src="img/michael-benter.jpg" alt="Michael Benter">
+      <h2 style="font-size:22px">Michael Benter</h2><div style="color:var(--gold);font-weight:700;letter-spacing:.12em;text-transform:uppercase;font-size:12px;margin-top:6px">Bionik – Software</div>
+      ${ORN.replace('class="orn"', 'class="orn" style="color:var(--gold)"')}
+      <p class="muted" style="line-height:1.6;margin:0 6px">Konzeption, Gestaltung und Programmierung von <b>MB You – Deine Geschichte</b>. Wie in der Bionik, die von der Natur lernt, lernt MB You von dir: Aus wenigen Worten wächst eine Geschichte, die so einzigartig ist wie der Mensch, um den sie sich dreht.</p></div>
+    <div class="card"><div class="kv"><span>App</span><b>MB You – Deine Geschichte</b></div><div class="kv"><span>Version</span><b>${VERSION}</b></div><div class="kv"><span>Entwickler</span><b>Michael Benter</b></div><div class="kv"><span>Studio</span><b>Bionik – Software</b></div><div class="kv" style="border:0"><span>Genres</span><b>${Object.keys(GENRES).length}</b></div></div>
+    <div class="card muted" style="font-size:12.5px;line-height:1.55">Alle Grafiken, Texturen, Rahmen, Soundeffekte und die sechs Begleitmusiken werden live auf deinem Gerät erzeugt. Schriften: Open-Font-License (Google Fonts via Fontsource). 3D: three.js (MIT).</div>`;
+};
+
+/* ---------------- Start ---------------- */
+async function boot() {
+  applyTheme(); matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => S.settings.theme === 'system' && applyTheme());
+  AU.setVolumes(S.settings);
+  if (isNative) { try { Cap.registerPlugin('App').addListener('backButton', back); } catch (e) {} if (S.settings.tts.engine) TTS.setEngine(S.settings.tts.engine).catch(() => {}); }
+  try { await Promise.race([Promise.all(['700 40px "Cinzel Decorative"', '40px "Great Vibes"', '40px "Cinzel"', '40px "Inter"'].map((f) => document.fonts.load(f))), pause(1500)]); } catch (e) {}
+  AU.initAudio();
+  const sp = $('#splash');
+  const ctx = AU.audioCtx(); if (ctx && ctx.state !== 'running') { const hint = document.createElement('div'); hint.id = 'splashTap'; hint.textContent = '🔊 Tippen für Ton'; sp.appendChild(hint); sp.addEventListener('pointerdown', () => { ctx.resume().then(() => AU.playJingle()); hint.remove(); }, { once: true }); }
+  const start = () => { $('#app').classList.remove('hidden'); go('home', null, false); };
+  try { runSplash(sp, start); } catch (e) { console.error(e); sp.remove(); start(); }
+}
+boot();

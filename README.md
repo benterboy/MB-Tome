@@ -1,0 +1,61 @@
+# MB You – Deine Geschichte
+
+**Bionik-Software · Michael Benter**
+
+Android-App, die aus wenigen Angaben zu einer Person eine schöne, persönliche Geschichte erschafft – mit 19 Genres, 10 Erzählstilen, einstellbarer Länge, Fortsetzungen, prozeduralen Grafiken („Textures & Frames“), Cover, Rückseite, Inhaltsangabe, Autorenvita, Soundeffekten, sechs Begleitmusiken und Vorlesefunktion.
+
+## APK bauen
+
+### Variante A – automatisch über GitHub (ohne eigene Installation)
+1. Neues GitHub-Repository anlegen und den Inhalt dieses Ordners hochladen (Push auf `main`).
+2. Unter **Actions** startet der Workflow „APK bauen – MB You“ automatisch (oder manuell über *Run workflow*).
+3. Nach ca. 5–8 Minuten unter dem Lauf das Artefakt **MB-You-Deine-Geschichte-APK** herunterladen → `MB-You-Deine-Geschichte-debug.apk` aufs Handy kopieren und installieren („Unbekannte Quellen“ erlauben).
+
+Optional signierte Release-APK (für Play Store): Repository-Secrets `KEYSTORE_B64` (Keystore als Base64), `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD` setzen.
+
+### Variante B – lokal mit Android Studio
+```bash
+npm install
+npx cap sync android
+npx cap open android      # öffnet Android Studio → Build › Build APK(s)
+```
+oder im Terminal: `cd android && ./gradlew assembleDebug` → `android/app/build/outputs/apk/debug/app-debug.apk`
+Voraussetzungen: Node 22+, JDK 21, Android SDK 36.
+
+## Funktionen
+| Bereich | Umsetzung |
+|---|---|
+| Splash | 4 s 3D-Animation (three.js): Ledereinband mit Goldprägung, rotierender Goldrahmen, Goldstaub, Lichtschweif · edler, tief-warmer Jingle (Flügel, Streicher, Glocke, Hall) |
+| Theme | Business-Look Hell / Dunkel / System, Gold-Akzente |
+| Geschichte | Name, Geschlecht, Alter, Beruf, Ort, Eigenschaften, Leidenschaft, Traum, Begleiter, Stichworte |
+| Genres | Romantik, Erotik (18+, mit Altersabfrage), Horror, Comedy, Fantasy, Sci-Fi, Krimi, Thriller, Abenteuer, Drama, Märchen, Western, Mystery, Historisch, Dystopie, Kinder, Poetisch, Satire, Lebensgeschichte |
+| Stile | Klassisch, Poetisch, Augenzwinkernd, Düster, Spannend, Märchenerzähler, Tagebuch, Noir, Episch, Briefroman |
+| Weiterentwickeln | jederzeit neue Genres, Ereignisse, Figuren, Orte und Stil hinzufügen (1–3 Kapitel) |
+| Länge | Kurz / Mittel / Lang – später im Leser änderbar |
+| Grafiken | pro Passage: 19 Motiv-Welten, 12 Rahmen (Barock, Art déco, Viktorianisch, Gotisch, Keltisch, Neon …), Gold/Silber/Kupfer |
+| Design | 37 Hintergrund-Texturen, 15 Text- + 15 Titelschriften, Text- und Akzentfarben (inkl. freier Farbwahl), Größe, Zeilenabstand, Initialen |
+| Buch | Cover, Rückseite mit Klappentext, Inhaltsangabe, Autor mit Datum, Foto und Kurzvita, PDF-Buch (A5) und Bild-Export |
+| Klang | 28 Soundeffekte auf beliebige Passagen (oder automatisch vorgeschlagen), 6 Begleitmusiken + eigene Musikdatei, getrennte Lautstärken, automatisches Absenken (Ducking) beim Vorlesen |
+| Vorlesen | natives Plugin `MBSpeech`: listet **alle installierten TTS-Engines** (Google, Samsung, **MB Speaker** …), Stimmen, Tempo, Tonhöhe |
+| KI-Autor (optional) | Anthropic Claude oder OpenAI-kompatibler Endpunkt (auch lokal: LM Studio, Ollama). Ohne KI arbeitet die App komplett offline. |
+
+## Hinweise
+- **MB Speaker**: Jede Android-TTS-Engine, die auf dem Gerät installiert ist, erscheint automatisch unter *Musik › Vorlesestimme › Sprach-Engine*.
+- **Musik**: Die sechs Stücke werden live synthetisiert (Flügel-, Harfen-, Streicher-, Celesta-Modelle mit Hall) – keine Lizenzkosten. Eigene MP3s lassen sich jederzeit als Begleitmusik wählen.
+- **Speicher**: Geschichten liegen lokal auf dem Gerät. Grafiken werden aus Parametern neu erzeugt und belegen daher kaum Platz.
+- PDF-Exporte werden zusätzlich unter *Dokumente/MB You* abgelegt und über das Teilen-Menü angeboten.
+
+## Projektstruktur
+```
+www/                 Web-App (läuft im Android-WebView)
+  js/app.js          Oberfläche & Ablauf
+  js/engine.js       Offline-Erzähler   js/genres.js  Genre-/Stilbibliothek
+  js/ai.js           optionaler KI-Autor
+  js/art.js          Texturen, Rahmen, Illustrationen, Cover
+  js/splash.js       3D-Splash          js/audio.js   Jingle, Effekte, Musik
+  js/tts.js          Vorlesen           js/book.js    Buchsatz & PDF
+android/             natives Projekt (Capacitor 8)
+  …/MBSpeechPlugin.java   TTS-Engine-Zugriff
+tools/               Icon-/Splash-Generator
+.github/workflows/   automatischer APK-Build
+```

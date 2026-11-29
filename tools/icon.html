@@ -1,0 +1,17 @@
+<!DOCTYPE html><html><head><link rel="stylesheet" href="css/fonts.css"></head><body>
+<script type="module">
+// Erzeugt App-Icons & Android-Splash aus der Grafik-Engine (wird von tools/icons.py genutzt)
+import { texture, drawFrame, canvas } from './js/art.js';
+await Promise.all(['700 100px "Cinzel Decorative"','100px "Great Vibes"','100px "Cinzel"'].map(f=>document.fonts.load(f)));
+const gold=(x,a,b,c,d)=>{const g=x.createLinearGradient(a,b,c,d);['#fff2b8','#d9a93a','#7a5410','#f7d777','#9c6d1c','#ffe9a0'].forEach((k,i)=>g.addColorStop(i/5,k));return g;};
+function emblem(x,cx,cy,s){ x.textAlign='center'; x.textBaseline='middle';
+  x.font=`700 ${s}px "Cinzel Decorative"`; x.fillStyle='rgba(0,0,0,.55)'; x.fillText('MB',cx+s*0.02,cy+s*0.03);
+  x.fillStyle=gold(x,cx-s,cy-s*0.5,cx+s,cy+s*0.5); x.fillText('MB',cx,cy);
+  x.font=`400 ${s*0.42}px "Great Vibes"`; x.fillText('You',cx+s*0.32,cy+s*0.55); }
+function leather(x){ x.fillStyle=x.createPattern(texture('leatherNv',1024,1024,'icon'),'repeat'); x.fillRect(0,0,1024,1024); const r=x.createRadialGradient(512,430,100,512,512,720); r.addColorStop(0,'rgba(255,255,255,.08)'); r.addColorStop(1,'rgba(0,0,0,.55)'); x.fillStyle=r; x.fillRect(0,0,1024,1024); }
+function full(){ const c=canvas(1024,1024),x=c.getContext('2d'); leather(x); x.save(); x.translate(70,70); drawFrame(x,884,884,'deco','gold'); x.restore(); emblem(x,512,470,330); return c; }
+function fg(){ const c=canvas(1024,1024),x=c.getContext('2d'); emblem(x,512,480,250); return c; }
+function bgAdaptive(){ const c=canvas(1024,1024),x=c.getContext('2d'); leather(x); x.strokeStyle=gold(x,0,0,1024,1024); x.lineWidth=6; x.strokeRect(200,200,624,624); x.lineWidth=2; x.strokeRect(218,218,588,588); return c; }
+function splash(w,h){ const c=canvas(w,h),x=c.getContext('2d'); x.fillStyle='#05070d'; x.fillRect(0,0,w,h); const m=Math.min(w,h); const r=x.createRadialGradient(w/2,h/2,0,w/2,h/2,m*0.5); r.addColorStop(0,'rgba(201,166,84,.18)'); r.addColorStop(1,'rgba(0,0,0,0)'); x.fillStyle=r; x.fillRect(0,0,w,h); emblem(x,w/2,h/2,m*0.16); return c; }
+window.out={ full:full().toDataURL(), fg:fg().toDataURL(), bg:bgAdaptive().toDataURL(), sp:splash(1280,2732).toDataURL(), spl:splash(2732,1280).toDataURL() };
+</script></body></html>

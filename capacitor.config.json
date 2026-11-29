@@ -1,0 +1,7 @@
+{
+  "appId": "de.bioniksoftware.mbyou",
+  "appName": "MB You",
+  "webDir": "www",
+  "android": { "backgroundColor": "#05070d", "allowMixedContent": false },
+  "plugins": { "CapacitorHttp": { "enabled": true } }
+}

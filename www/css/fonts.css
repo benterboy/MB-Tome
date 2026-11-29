@@ -1,0 +1,40 @@
+@font-face{font-family:'Playfair Display';font-weight:400;font-display:swap;src:url(../fonts/playfair-display-400.woff2) format('woff2')}
+@font-face{font-family:'Playfair Display';font-weight:700;font-display:swap;src:url(../fonts/playfair-display-700.woff2) format('woff2')}
+@font-face{font-family:'Cormorant Garamond';font-weight:400;font-display:swap;src:url(../fonts/cormorant-garamond-400.woff2) format('woff2')}
+@font-face{font-family:'Cormorant Garamond';font-weight:700;font-display:swap;src:url(../fonts/cormorant-garamond-700.woff2) format('woff2')}
+@font-face{font-family:'Cinzel';font-weight:400;font-display:swap;src:url(../fonts/cinzel-400.woff2) format('woff2')}
+@font-face{font-family:'Cinzel';font-weight:700;font-display:swap;src:url(../fonts/cinzel-700.woff2) format('woff2')}
+@font-face{font-family:'Lora';font-weight:400;font-display:swap;src:url(../fonts/lora-400.woff2) format('woff2')}
+@font-face{font-family:'Lora';font-weight:700;font-display:swap;src:url(../fonts/lora-700.woff2) format('woff2')}
+@font-face{font-family:'Merriweather';font-weight:400;font-display:swap;src:url(../fonts/merriweather-400.woff2) format('woff2')}
+@font-face{font-family:'Merriweather';font-weight:700;font-display:swap;src:url(../fonts/merriweather-700.woff2) format('woff2')}
+@font-face{font-family:'EB Garamond';font-weight:400;font-display:swap;src:url(../fonts/eb-garamond-400.woff2) format('woff2')}
+@font-face{font-family:'EB Garamond';font-weight:700;font-display:swap;src:url(../fonts/eb-garamond-700.woff2) format('woff2')}
+@font-face{font-family:'Crimson Pro';font-weight:400;font-display:swap;src:url(../fonts/crimson-pro-400.woff2) format('woff2')}
+@font-face{font-family:'Crimson Pro';font-weight:700;font-display:swap;src:url(../fonts/crimson-pro-700.woff2) format('woff2')}
+@font-face{font-family:'Dancing Script';font-weight:400;font-display:swap;src:url(../fonts/dancing-script-400.woff2) format('woff2')}
+@font-face{font-family:'Dancing Script';font-weight:700;font-display:swap;src:url(../fonts/dancing-script-700.woff2) format('woff2')}
+@font-face{font-family:'Great Vibes';font-weight:400;font-display:swap;src:url(../fonts/great-vibes-400.woff2) format('woff2')}
+@font-face{font-family:'Special Elite';font-weight:400;font-display:swap;src:url(../fonts/special-elite-400.woff2) format('woff2')}
+@font-face{font-family:'Creepster';font-weight:400;font-display:swap;src:url(../fonts/creepster-400.woff2) format('woff2')}
+@font-face{font-family:'Bangers';font-weight:400;font-display:swap;src:url(../fonts/bangers-400.woff2) format('woff2')}
+@font-face{font-family:'Abril Fatface';font-weight:400;font-display:swap;src:url(../fonts/abril-fatface-400.woff2) format('woff2')}
+@font-face{font-family:'Libre Baskerville';font-weight:400;font-display:swap;src:url(../fonts/libre-baskerville-400.woff2) format('woff2')}
+@font-face{font-family:'Libre Baskerville';font-weight:700;font-display:swap;src:url(../fonts/libre-baskerville-700.woff2) format('woff2')}
+@font-face{font-family:'Inter';font-weight:400;font-display:swap;src:url(../fonts/inter-400.woff2) format('woff2')}
+@font-face{font-family:'Inter';font-weight:700;font-display:swap;src:url(../fonts/inter-700.woff2) format('woff2')}
+@font-face{font-family:'Montserrat';font-weight:400;font-display:swap;src:url(../fonts/montserrat-400.woff2) format('woff2')}
+@font-face{font-family:'Montserrat';font-weight:700;font-display:swap;src:url(../fonts/montserrat-700.woff2) format('woff2')}
+@font-face{font-family:'Courier Prime';font-weight:400;font-display:swap;src:url(../fonts/courier-prime-400.woff2) format('woff2')}
+@font-face{font-family:'Courier Prime';font-weight:700;font-display:swap;src:url(../fonts/courier-prime-700.woff2) format('woff2')}
+@font-face{font-family:'Uncial Antiqua';font-weight:400;font-display:swap;src:url(../fonts/uncial-antiqua-400.woff2) format('woff2')}
+@font-face{font-family:'Orbitron';font-weight:400;font-display:swap;src:url(../fonts/orbitron-400.woff2) format('woff2')}
+@font-face{font-family:'Orbitron';font-weight:700;font-display:swap;src:url(../fonts/orbitron-700.woff2) format('woff2')}
+@font-face{font-family:'Pinyon Script';font-weight:400;font-display:swap;src:url(../fonts/pinyon-script-400.woff2) format('woff2')}
+@font-face{font-family:'IM Fell English';font-weight:400;font-display:swap;src:url(../fonts/im-fell-english-400.woff2) format('woff2')}
+@font-face{font-family:'Cinzel Decorative';font-weight:400;font-display:swap;src:url(../fonts/cinzel-decorative-400.woff2) format('woff2')}
+@font-face{font-family:'Cinzel Decorative';font-weight:700;font-display:swap;src:url(../fonts/cinzel-decorative-700.woff2) format('woff2')}
+@font-face{font-family:'Raleway';font-weight:400;font-display:swap;src:url(../fonts/raleway-400.woff2) format('woff2')}
+@font-face{font-family:'Raleway';font-weight:700;font-display:swap;src:url(../fonts/raleway-700.woff2) format('woff2')}
+@font-face{font-family:'Josefin Sans';font-weight:400;font-display:swap;src:url(../fonts/josefin-sans-400.woff2) format('woff2')}
+@font-face{font-family:'Josefin Sans';font-weight:700;font-display:swap;src:url(../fonts/josefin-sans-700.woff2) format('woff2')}
