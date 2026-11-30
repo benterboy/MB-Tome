@@ -27,7 +27,10 @@ Voraussetzungen: Node 22+, JDK 21, Android SDK 36.
 |---|---|
 | Splash | 4 s 3D-Animation (three.js): Ledereinband mit Goldprägung, rotierender Goldrahmen, Goldstaub, Lichtschweif · edler, tief-warmer Jingle (Flügel, Streicher, Glocke, Hall) |
 | Theme | Business-Look Hell / Dunkel / System, Gold-Akzente |
-| Geschichte | Name, Geschlecht, Alter, Beruf, Ort, Eigenschaften, Leidenschaft, Traum, Begleiter, Stichworte |
+| Geschichte | Eigene Handlungsidee + weitere Figuren, dazu Name, Geschlecht, Alter, Beruf, Ort, Eigenschaften, Leidenschaft, Traum, Begleiter, Stichworte |
+| KI-Autor | plant zuerst Figuren und einen lückenlosen Kapitelplan, schreibt dann jedes Kapitel einzeln mit dem wörtlichen Ende des Vorkapitels → schlüssige Handlung. „Lang“ = 8 Kapitel à ca. 2.800 Wörter (~9 Buchseiten je Kapitel). Fortschrittsanzeige, Abbrechen, fehlende Kapitel nachschreiben |
+| Lesen | Scroll-Ansicht oder Buch-Ansicht mit realistischem Umblättern (Page-Curl per Finger oder Antippen, Papiergeräusch); beim Vorlesen blättert das Buch automatisch um und markiert den Absatz |
+| Export | PDF-Buch (A5), EPUB (E-Book-Reader), eigenes Format **.mbyou.html** (läuft in jedem Handy-Browser: Umblättern, Vorlesen, Musik) – in MB You wieder importierbar |
 | Genres | Romantik, Erotik (18+, mit Altersabfrage), Horror, Comedy, Fantasy, Sci-Fi, Krimi, Thriller, Abenteuer, Drama, Märchen, Western, Mystery, Historisch, Dystopie, Kinder, Poetisch, Satire, Lebensgeschichte |
 | Stile | Klassisch, Poetisch, Augenzwinkernd, Düster, Spannend, Märchenerzähler, Tagebuch, Noir, Episch, Briefroman |
 | Weiterentwickeln | jederzeit neue Genres, Ereignisse, Figuren, Orte und Stil hinzufügen (1–3 Kapitel) |

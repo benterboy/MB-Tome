@@ -241,6 +241,18 @@ export function ui(kind = 'click') {
   }
 }
 
+// Realistisches Papier-Umblättern: Rascheln (moduliertes Bandrauschen) + weicher Anschlag
+export function pageFlip(vol = 1) {
+  if (!A.ctx || A.ctx.state !== 'running') return; const ctx = A.ctx; const t = ctx.currentTime + 0.01; const d = A.uiBus; const dur = 0.42;
+  const s = ctx.createBufferSource(); s.buffer = A.noiseBuf; const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 0.7;
+  bp.frequency.setValueAtTime(1800, t); bp.frequency.exponentialRampToValueAtTime(4200, t + dur * 0.5); bp.frequency.exponentialRampToValueAtTime(1200, t + dur);
+  const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 500;
+  const g = ctx.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.22 * vol, t + 0.06); g.gain.linearRampToValueAtTime(0.12 * vol, t + dur * 0.6); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  const am = ctx.createOscillator(); am.type = 'triangle'; am.frequency.setValueAtTime(28, t); am.frequency.linearRampToValueAtTime(11, t + dur); const amg = ctx.createGain(); amg.gain.value = 0.08 * vol; am.connect(amg).connect(g.gain);
+  s.connect(bp).connect(hp).connect(g).connect(out(d, 0.15, 0.08)); s.start(t, Math.random()); s.stop(t + dur + 0.05); am.start(t); am.stop(t + dur + 0.05);
+  noise(t + dur * 0.85, 0.12, { type: 'lowpass', freq: 380, vel: 0.12 * vol, dest: d, wet: 0.05 });
+}
+
 /* ---------------- Geschichten-Soundeffekte ---------------- */
 export const SFX = {
   thunder: { name: 'Donner', icon: '⛈️' }, rain: { name: 'Regen', icon: '🌧️' }, wind: { name: 'Wind', icon: '🌬️' },

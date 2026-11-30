@@ -1,101 +1,153 @@
-// Buchsatz: rendert die Geschichte als gestaltete Buchseiten (Cover, Titelei, Inhaltsangabe, Kapitel, Vita, Rückseite) und exportiert als PDF.
-import { canvas, texture, cover, backCover, illustration, wrap, drawFrame, TEXTURES } from './art.js';
+// Buchsatz: Layout (Umbruch, Seitenzuordnung jedes Absatzes) getrennt vom Zeichnen einzelner Seiten.
+// Wird für das Blätter-Buch auf dem Bildschirm, den PDF-Export und den MB-You-Player genutzt.
+import { canvas, texture, cover, backCover, illustration, fitText, TEXTURES } from './art.js';
 
-const PW = 1050, PH = 1488, M = 120;
+const measure = canvas(10, 10).getContext('2d');
 
-function pageBase(design, seed) {
-  const c = canvas(PW, PH); const x = c.getContext('2d');
-  const tex = TEXTURES[design.pageBg]?.light ? design.pageBg : 'ivory';
-  x.fillStyle = x.createPattern(texture(tex, 512, 512, seed), 'repeat'); x.fillRect(0, 0, PW, PH);
-  const g = x.createLinearGradient(0, 0, 60, 0); g.addColorStop(0, 'rgba(0,0,0,.10)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, 60, PH);
-  return { c, x };
+function wrapLine(x, text, w) {
+  const words = text.split(' '); let cur = '';
+  for (const wd of words) { const t = cur ? cur + ' ' + wd : wd; if (x.measureText(t).width > w && cur) return cur; cur = t; }
+  return cur;
 }
-function ornament(x, cx, cy, w, color) {
-  x.save(); x.strokeStyle = color; x.fillStyle = color; x.lineWidth = 1.6;
-  x.beginPath(); x.moveTo(cx - w / 2, cy); x.lineTo(cx - 14, cy); x.moveTo(cx + 14, cy); x.lineTo(cx + w / 2, cy); x.stroke();
-  x.translate(cx, cy); x.rotate(Math.PI / 4); x.fillRect(-6, -6, 12, 12); x.restore();
-  x.beginPath(); x.arc(cx - w / 2, cy, 3, 0, 7); x.arc(cx + w / 2, cy, 3, 0, 7); x.fill();
-}
-function footer(x, n, design) { x.font = `400 22px "${design.font}"`; x.fillStyle = '#6b5a40'; x.textAlign = 'center'; x.fillText(String(n), PW / 2, PH - 60); x.textAlign = 'left'; }
 
+/** o: { w, h, fs, lh, margin, paper, ink, accent, font, head, covers, frontMatter, extras } */
+export function layoutBook(story, o) {
+  const W = o.w, H = o.h, M = o.margin || Math.round(W * 0.11), fs = o.fs || Math.round(W / 36), lh = fs * (o.lh || 1.5);
+  const CW = W - 2 * M; const top = M * 0.9, bottom = H - M * 0.9 - fs * 1.6;
+  const font = o.font || 'EB Garamond', head = o.head || 'Cinzel';
+  const pages = []; const paraPage = {}; const chapterPage = []; const segs = {};
+  let page = null, y = 0;
+  const newPage = () => { page = { kind: 'text', items: [], num: 0 }; pages.push(page); y = top + fs; };
+  const ensure = (need) => { if (!page || y + need > bottom) newPage(); };
+  const body = (italic) => `${italic ? 'italic ' : ''}400 ${fs}px "${font}"`;
+  const flow = (text, key, { indent = true, italic = false } = {}) => {
+    measure.font = body(italic); let rest = String(text).replace(/\s+/g, ' ').trim(); let first = true;
+    while (rest.length) {
+      ensure(lh); const w = first && indent ? CW - fs * 1.4 : CW; let ln = wrapLine(measure, rest, w);
+      if (measure.measureText(ln).width > w) { // einzelnes überlanges Wort trennen
+        let cut = ''; for (const ch of ln) { if (measure.measureText(cut + ch + '-').width > w) break; cut += ch; }
+        rest = rest.slice(cut.length); ln = cut + '-';
+      } else rest = rest.slice(ln.length);
+      rest = rest.trim();
+      if (key && paraPage[key] === undefined) paraPage[key] = pages.length - 1;
+      page.items.push({ t: 'line', x: M + (first && indent ? fs * 1.4 : 0), y, w, text: ln, last: !rest.length, font: body(italic), key });
+      if (key) { const arr = segs[key] || (segs[key] = []); const pi = pages.length - 1; const seg = arr[arr.length - 1];
+        if (seg && seg.page === pi) seg.text = seg.text.endsWith('-') ? seg.text.slice(0, -1) + ln : seg.text + ' ' + ln; else { if (seg && seg.text.endsWith('-')) seg.text = seg.text.slice(0, -1); arr.push({ page: pi, text: ln }); } }
+      y += lh; first = false;
+    }
+    y += lh * 0.3;
+  };
+  const heading = (title, sub, key) => {
+    newPage(); y = top + H * 0.12;
+    if (sub) { page.items.push({ t: 'center', y, text: sub.toUpperCase(), font: `400 ${fs * 0.85}px "${head}"`, color: 'accent', key }); y += fs * 2; }
+    const T = fitText(measure, title, CW, 3, fs * 1.75, fs * 0.9, (z) => `700 ${z}px "${head}"`);
+    T.lines.forEach((l) => { page.items.push({ t: 'center', y, text: l, font: `700 ${T.size}px "${head}"`, key }); y += T.size * 1.25; });
+    page.items.push({ t: 'orn', y: y + fs * 0.2, w: Math.min(CW * 0.5, fs * 9) }); y += fs * 3;
+    if (key && paraPage[key] === undefined) paraPage[key] = pages.length - 1;
+  };
+
+  if (o.covers !== false) pages.push({ kind: 'cover' });
+  if (o.frontMatter !== false) {
+    pages.push({ kind: 'title' });
+    if (story.summary && o.extras !== false) { heading('Inhaltsangabe'); story.summary.split(/\n+/).forEach((p) => flow(p, null, { indent: false })); }
+    heading('Inhalt');
+    story.chapters.forEach((ch, i) => { ensure(lh); const F = fitText(measure, `${i + 1}.  ${ch.title}`, CW, 1, fs, fs * 0.6, (z) => `400 ${z}px "${font}"`); page.items.push({ t: 'line', x: M, y, w: CW, text: F.lines[0], last: true, font: `400 ${F.size}px "${font}"` }); y += lh; });
+  }
+  story.chapters.forEach((ch, ci) => {
+    heading(ch.title, `Kapitel ${ci + 1}`, `h:${ci}`); chapterPage[ci] = pages.length - 1;
+    ch.paras.forEach((p, pi) => {
+      const key = `${ci}:${pi}`;
+      if (p.img) { const ih = CW * 0.71; ensure(ih + lh * 2); paraPage[key] = pages.length - 1; page.items.push({ t: 'img', x: M, y: y - fs * 0.6, w: CW, h: ih, ci, pi }); y += ih + lh * 0.6; }
+      flow(p.text, key, { indent: pi > 0 });
+    });
+  });
+  if (o.extras !== false && (story.author?.vita || story.author?.name)) pages.push({ kind: 'author' });
+  if (o.covers !== false) pages.push({ kind: 'back' });
+  let n = 0; pages.forEach((p) => { if (p.kind === 'text') p.num = ++n + 2; });
+  return { pages, paraPage, chapterPage, segs, W, H, M, fs, lh, font, head };
+}
+
+function ornament(x, cx, cy, w, color, k) {
+  x.save(); x.strokeStyle = color; x.fillStyle = color; x.lineWidth = Math.max(1, 1.6 * k);
+  x.beginPath(); x.moveTo(cx - w / 2, cy); x.lineTo(cx - 14 * k, cy); x.moveTo(cx + 14 * k, cy); x.lineTo(cx + w / 2, cy); x.stroke();
+  x.translate(cx, cy); x.rotate(Math.PI / 4); x.fillRect(-6 * k, -6 * k, 12 * k, 12 * k); x.restore();
+  x.beginPath(); x.arc(cx - w / 2, cy, 3 * k, 0, 7); x.arc(cx + w / 2, cy, 3 * k, 0, 7); x.fillStyle = color; x.fill();
+}
+function paperBase(x, L, o, seed) {
+  const tex = o.paper || 'ivory'; x.fillStyle = x.createPattern(texture(tex, 512, 512, seed), 'repeat'); x.fillRect(0, 0, L.W, L.H);
+  const g = x.createLinearGradient(0, 0, L.W * 0.07, 0); g.addColorStop(0, 'rgba(0,0,0,.16)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, L.W * 0.07, L.H);
+  const g2 = x.createLinearGradient(L.W, 0, L.W * 0.97, 0); g2.addColorStop(0, 'rgba(0,0,0,.08)'); g2.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g2; x.fillRect(L.W * 0.97, 0, L.W * 0.03, L.H);
+}
+
+/** Zeichnet Seite i. highlight = Absatzschlüssel "ci:pi" (beim Vorlesen). */
+export function drawPage(L, i, story, o, photo, highlight) {
+  const pg = L.pages[i]; const c = canvas(L.W, L.H); const x = c.getContext('2d'); const k = L.W / 1050;
+  const ink = o.ink || '#231a10', accent = o.accent || '#8a6418', seed = story.seed; const tone = o.tone || 'gold';
+  const covOpts = { title: story.title, subtitle: story.subtitle, author: story.author?.name, genre: story.genres[0], seed: story.seed + (story.cover?.reseed || ''), text: (story.hero?.place || '') + ' ' + (story.hero?.keywords || ''), bg: story.cover?.bg || 'leatherNv', frame: story.cover?.frame || 'deco', font: story.cover?.font || L.head, tone, w: L.W, h: L.H };
+  if (pg.kind === 'cover') { x.drawImage(cover(covOpts), 0, 0); return c; }
+  if (pg.kind === 'back') { x.drawImage(backCover({ ...covOpts, seed: story.seed, blurb: story.blurb || '', vita: story.author?.vita, date: story.author?.date, bodyFont: L.font, photo }), 0, 0); return c; }
+  paperBase(x, L, o, seed); x.textBaseline = 'alphabetic';
+  const CW = L.W - 2 * L.M;
+  if (pg.kind === 'title') {
+    x.textAlign = 'center'; x.fillStyle = ink; const T = fitText(x, story.title, CW, 3, L.fs * 2.3, L.fs, (z) => `700 ${z}px "${L.head}"`);
+    T.lines.forEach((l, j) => x.fillText(l, L.W / 2, L.H * 0.32 + j * T.size * 1.15)); const yy = L.H * 0.32 + T.lines.length * T.size * 1.15;
+    if (story.subtitle) { const S = fitText(x, story.subtitle, CW, 2, L.fs * 1.15, L.fs * 0.6, (z) => `italic 400 ${z}px "${L.font}"`); S.lines.forEach((l, j) => x.fillText(l, L.W / 2, yy + j * S.size * 1.3)); }
+    ornament(x, L.W / 2, L.H * 0.52, CW * 0.45, accent, k); x.fillStyle = ink;
+    const A = fitText(x, story.author?.name || '', CW, 1, L.fs * 1.25, L.fs * 0.6, (z) => `400 ${z}px "${L.head}"`); x.fillText(A.lines[0] || '', L.W / 2, L.H * 0.6);
+    const F = fitText(x, 'MB YOU · DEINE GESCHICHTE', CW, 1, L.fs * 0.75, L.fs * 0.4, (z) => `400 ${z}px "${L.head}"`); x.fillStyle = accent; x.fillText(F.lines[0], L.W / 2, L.H * 0.9);
+    return c;
+  }
+  if (pg.kind === 'author') {
+    x.textAlign = 'center'; x.fillStyle = accent; const H1 = fitText(x, 'ÜBER DIE AUTORIN / DEN AUTOR', CW, 1, L.fs, L.fs * 0.5, (z) => `400 ${z}px "${L.head}"`); x.fillText(H1.lines[0], L.W / 2, L.M + L.fs * 3);
+    let yy = L.M + L.fs * 5; const r = Math.min(L.W * 0.14, 140 * k);
+    if (photo) { x.save(); x.beginPath(); x.arc(L.W / 2, yy + r, r, 0, 7); x.clip(); x.drawImage(photo, L.W / 2 - r, yy, r * 2, r * 2); x.restore(); x.strokeStyle = accent; x.lineWidth = 4 * k; x.beginPath(); x.arc(L.W / 2, yy + r, r + 2, 0, 7); x.stroke(); yy += r * 2 + L.fs * 2.4; }
+    x.fillStyle = ink; const N = fitText(x, story.author?.name || '', CW, 1, L.fs * 1.5, L.fs * 0.6, (z) => `700 ${z}px "${L.head}"`); x.fillText(N.lines[0] || '', L.W / 2, yy); ornament(x, L.W / 2, yy + L.fs * 1.2, CW * 0.35, accent, k);
+    x.fillStyle = ink; const V = fitText(x, story.author?.vita || '', CW, 99, L.fs, L.fs, (z) => `400 ${z}px "${L.font}"`); V.lines.forEach((l, j) => x.fillText(l, L.W / 2, yy + L.fs * 3.4 + j * L.lh));
+    x.font = `italic 400 ${L.fs * 0.85}px "${L.font}"`; x.fillStyle = accent; x.fillText(story.author?.date || '', L.W / 2, L.H - L.M);
+    return c;
+  }
+  for (const it of pg.items) {
+    if (highlight && it.key === highlight && it.t === 'line') { x.fillStyle = 'rgba(201,166,84,.24)'; x.fillRect(L.M - L.fs * 0.4, it.y - L.fs * 1.05, CW + L.fs * 0.8, L.lh); x.fillStyle = accent; x.fillRect(L.M - L.fs * 0.75, it.y - L.fs * 1.05, Math.max(2, 3 * k), L.lh); }
+    if (it.t === 'line') { x.font = it.font; x.fillStyle = ink; x.textAlign = 'left'; justify(x, it.text, it.x, it.y, it.w, it.last); }
+    else if (it.t === 'center') { x.font = it.font; x.fillStyle = it.color === 'accent' ? accent : ink; x.textAlign = 'center'; x.fillText(it.text, L.W / 2, it.y); }
+    else if (it.t === 'orn') ornament(x, L.W / 2, it.y, it.w, accent, k);
+    else if (it.t === 'img') { const p = story.chapters[it.ci].paras[it.pi]; if (p?.img) { x.save(); x.shadowColor = 'rgba(0,0,0,.45)'; x.shadowBlur = 16 * k; x.shadowOffsetY = 6 * k; x.drawImage(illustration({ genre: p.img.genre, seed: p.img.seed, text: p.text, frame: p.img.frame, tone: p.img.tone || tone, w: 900, h: 640 }), it.x, it.y, it.w, it.h); x.restore(); } }
+  }
+  x.font = `400 ${L.fs * 0.75}px "${L.font}"`; x.fillStyle = accent; x.textAlign = 'center'; x.fillText(String(pg.num), L.W / 2, L.H - L.M * 0.55);
+  return c;
+}
 function justify(x, line, X, Y, width, last) {
   const words = line.split(' '); if (last || words.length < 2) { x.fillText(line, X, Y); return; }
   const total = words.reduce((a, w) => a + x.measureText(w).width, 0); const gap = (width - total) / (words.length - 1);
-  if (gap > 40) { x.fillText(line, X, Y); return; }
+  if (gap > x.measureText('    ').width * 1.6) { x.fillText(line, X, Y); return; }
   let px = X; for (const w of words) { x.fillText(w, px, Y); px += x.measureText(w).width + gap; }
 }
 
-export function renderBook(story, design, photo) {
-  const pages = []; const seed = story.seed; const ink = '#231a10'; const accent = '#8a6418';
-  const font = design.font || 'EB Garamond'; const head = design.headFont || 'Cinzel'; const fs = 29, lh = fs * 1.5; const CW = PW - 2 * M;
-  const tone = design.tone || 'gold';
-  pages.push(cover({ title: story.title, subtitle: story.subtitle, author: story.author?.name, genre: story.genres[0], seed, text: story.hero.place + ' ' + story.hero.keywords, bg: story.cover?.bg || 'leatherNv', frame: story.cover?.frame || 'deco', font: story.cover?.font || head, tone, w: PW, h: PH }));
-  // Titelseite
-  { const { c, x } = pageBase(design, seed); x.textAlign = 'center'; x.fillStyle = ink; let s = 64; x.font = `700 ${s}px "${head}"`; let ls = wrap(x, story.title, CW); while (ls.length > 3 && s > 34) { s -= 4; x.font = `700 ${s}px "${head}"`; ls = wrap(x, story.title, CW); }
-    ls.forEach((l, i) => x.fillText(l, PW / 2, PH * 0.32 + i * s * 1.15)); if (story.subtitle) { x.font = `italic 400 34px "${font}"`; x.fillText(story.subtitle, PW / 2, PH * 0.32 + ls.length * s * 1.15 + 20); }
-    ornament(x, PW / 2, PH * 0.5, 300, accent); x.font = `400 36px "${head}"`; x.fillText(story.author?.name || '', PW / 2, PH * 0.58);
-    x.font = `400 22px "${head}"`; x.fillStyle = '#6b5a40'; x.fillText('MB YOU · DEINE GESCHICHTE', PW / 2, PH * 0.9); pages.push(c); }
-
-  let page = null, y = 0, num = 3;
-  const newPage = () => { if (page) { footer(page.x, num++, design); pages.push(page.c); } page = pageBase(design, seed); y = M + 20; page.x.fillStyle = ink; };
-  const flow = (text, { indent = true, italic = false, size = fs, center = false } = {}) => {
-    const x = () => page.x; x().font = `${italic ? 'italic ' : ''}400 ${size}px "${font}"`;
-    text.split('\n').forEach((para, pi) => {
-      let first = true; let rest = para.replace(/\s+/g, ' ').trim();
-      while (rest.length) {
-        if (y + lh > PH - M - 40) { newPage(); x().font = `${italic ? 'italic ' : ''}400 ${size}px "${font}"`; }
-        const w = first && indent ? CW - 40 : CW; const ln = wrap(x(), rest, w)[0]; rest = rest.slice(ln.length).trim();
-        x().fillStyle = ink; x().textAlign = center ? 'center' : 'left';
-        if (center) x().fillText(ln, PW / 2, y); else justify(x(), ln, M + (first && indent ? 40 : 0), y, w, !rest.length);
-        y += lh * (size / fs); first = false;
-      }
-      x().textAlign = 'left'; y += lh * 0.35;
-    });
-  };
-  const heading = (t, sub) => { newPage(); y = M + 160; page.x.textAlign = 'center'; page.x.fillStyle = accent; page.x.font = `400 26px "${head}"`; if (sub) { page.x.fillText(sub.toUpperCase(), PW / 2, y); y += 60; }
-    page.x.fillStyle = ink; let s = 52; page.x.font = `700 ${s}px "${head}"`; const ls = wrap(page.x, t, CW); ls.forEach((l) => { page.x.fillText(l, PW / 2, y); y += s * 1.2; }); ornament(page.x, PW / 2, y + 10, 260, accent); y += 90; page.x.textAlign = 'left'; };
-
-  if (story.summary) { heading('Inhaltsangabe'); flow(story.summary, { indent: false }); }
-  heading('Inhalt'); page.x.font = `400 ${fs}px "${font}"`;
-  story.chapters.forEach((ch, i) => { if (y > PH - M - 60) newPage(); page.x.fillStyle = ink; page.x.fillText(`${i + 1}.  ${ch.title}`, M, y); y += lh; });
-  story.chapters.forEach((ch, i) => {
-    heading(ch.title, `Kapitel ${i + 1}`);
-    ch.paras.forEach((p, pi) => {
-      if (p.img) { const ih = CW * 0.71; if (y + ih > PH - M - 40) newPage(); page.x.drawImage(illustration({ genre: p.img.genre, seed: p.img.seed, text: p.text, frame: p.img.frame, tone: p.img.tone || tone, w: 900, h: 640 }), M, y, CW, ih); y += ih + 30; }
-      flow(p.text, { indent: pi > 0 });
-    });
-  });
-  if (page) { footer(page.x, num++, design); pages.push(page.c); page = null; }
-  // Über die Autorin / den Autor
-  if (story.author?.vita || story.author?.name) {
-    const { c, x } = pageBase(design, seed); x.textAlign = 'center'; x.fillStyle = accent; x.font = `400 28px "${head}"`; x.fillText('ÜBER DIE AUTORIN / DEN AUTOR', PW / 2, M + 120);
-    let yy = M + 180; if (photo) { x.save(); x.beginPath(); x.arc(PW / 2, yy + 140, 140, 0, 7); x.clip(); x.drawImage(photo, PW / 2 - 140, yy, 280, 280); x.restore(); x.strokeStyle = accent; x.lineWidth = 4; x.beginPath(); x.arc(PW / 2, yy + 140, 142, 0, 7); x.stroke(); yy += 330; }
-    x.fillStyle = ink; x.font = `700 44px "${head}"`; x.fillText(story.author.name || '', PW / 2, yy + 20); ornament(x, PW / 2, yy + 60, 220, accent);
-    x.font = `400 ${fs}px "${font}"`; wrap(x, story.author.vita || '', CW).forEach((l, i) => x.fillText(l, PW / 2, yy + 130 + i * lh));
-    x.font = `italic 400 24px "${font}"`; x.fillStyle = '#6b5a40'; x.fillText(story.author.date || '', PW / 2, PH - M - 40);
-    pages.push(c);
-  }
-  pages.push(backCover({ title: story.title, blurb: story.blurb || '', author: story.author?.name, vita: story.author?.vita, date: story.author?.date, genre: story.genres[0], seed, bg: story.cover?.bg || 'leatherNv', font: story.cover?.font || head, bodyFont: font, tone, photo, w: PW, h: PH }));
-  return pages;
-}
+/* ---------- Druck-Layout (A5) ---------- */
+export const PRINT = { w: 1050, h: 1488 };
+export function printOpts(story) { const D = story.design || {}; return { w: PRINT.w, h: PRINT.h, fs: 29, lh: 1.5, paper: TEXTURES[D.pageBg]?.light ? D.pageBg : 'ivory', ink: '#231a10', accent: '#8a6418', font: D.font || 'EB Garamond', head: D.headFont || 'Cinzel', tone: D.tone }; }
+export function renderBook(story, design, photo) { const o = printOpts(story); const L = layoutBook(story, o); return L.pages.map((_, i) => drawPage(L, i, story, o, photo)); }
 
 export async function exportPDF(story, design, photo, onProgress) {
-  const pages = renderBook(story, design, photo); const { jsPDF } = window.jspdf;
+  const o = printOpts(story); const L = layoutBook(story, o); const { jsPDF } = window.jspdf;
   const doc = new jsPDF({ unit: 'mm', format: [148, 210], compress: true });
-  for (let i = 0; i < pages.length; i++) { if (i) doc.addPage([148, 210]); doc.addImage(pages[i].toDataURL('image/jpeg', 0.86), 'JPEG', 0, 0, 148, 210); onProgress && onProgress((i + 1) / pages.length); await new Promise((r) => setTimeout(r, 0)); }
+  for (let i = 0; i < L.pages.length; i++) { if (i) doc.addPage([148, 210]); const c = drawPage(L, i, story, o, photo); doc.addImage(c.toDataURL('image/jpeg', 0.86), 'JPEG', 0, 0, 148, 210); onProgress && onProgress((i + 1) / L.pages.length); await new Promise((r) => setTimeout(r, 0)); }
   doc.setProperties({ title: story.title, author: story.author?.name || '', creator: 'MB You – Deine Geschichte (Bionik-Software, Michael Benter)' });
-  const name = (story.title || 'Geschichte').replace(/[^\wäöüÄÖÜß\- ]+/g, '').trim().replace(/\s+/g, '_') + '.pdf';
-  await saveFile(name, doc.output('datauristring').split(',')[1], 'application/pdf', () => doc.save(name));
-  return pages.length;
+  await saveFile(fileName(story, 'pdf'), doc.output('datauristring').split(',')[1], 'application/pdf');
+  return L.pages.length;
 }
+export const fileName = (story, ext) => (story.title || 'Geschichte').replace(/[^\wäöüÄÖÜß\- ]+/g, '').trim().replace(/\s+/g, '_').slice(0, 60) + '.' + ext;
 
-export async function saveFile(name, base64, mime, webFallback) {
+export async function saveFile(name, base64, mime) {
   const Cap = window.Capacitor; const plugin = (n) => (typeof Cap?.registerPlugin === 'function' ? Cap.registerPlugin(n) : Cap?.Plugins?.[n]);
   if (Cap?.isNativePlatform?.()) {
     const FS = plugin('Filesystem'); const Share = plugin('Share');
     const r = await FS.writeFile({ path: name, data: base64, directory: 'CACHE' });
     try { await FS.writeFile({ path: 'MB You/' + name, data: base64, directory: 'DOCUMENTS', recursive: true }); } catch (e) {}
-    await Share.share({ title: name, url: r.uri, dialogTitle: 'Teilen oder speichern' });
-  } else if (webFallback) webFallback();
-  else { const a = document.createElement('a'); a.href = `data:${mime};base64,${base64}`; a.download = name; a.click(); }
+    await Share.share({ title: name, url: r.uri, dialogTitle: 'Teilen oder speichern' }).catch(() => {});
+  } else {
+    const bin = atob(base64); const u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([u8], { type: mime })); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+  }
 }
+export function b64FromBytes(u8) { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); }

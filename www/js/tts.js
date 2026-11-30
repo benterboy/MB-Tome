@@ -34,3 +34,5 @@ export function speak(text, { voice, rate = 1, pitch = 1 } = {}) {
 export function stopSpeak() { if (MB) MB.stop().catch(() => {}); else if (window.speechSynthesis) speechSynthesis.cancel(); }
 export function openTtsSettings() { if (MB) MB.openSettings().catch(() => {}); }
 export function installVoices() { if (MB) MB.installData().catch(() => {}); }
+
+export function keepAwake(on) { if (MB) MB.keepAwake({ on: !!on }).catch(() => {}); else if (navigator.wakeLock) { if (on) navigator.wakeLock.request('screen').then((l) => (keepAwake._l = l)).catch(() => {}); else keepAwake._l?.release?.(); } }

@@ -354,46 +354,67 @@ function foilText(x, text, cx, cy, font, tone = 'gold', size = 80) {
   x.fillStyle = 'rgba(255,255,255,.25)'; x.fillText(text, cx - size * 0.015, cy - size * 0.02);
   x.fillStyle = tone === 'plain' ? '#fff' : goldGrad(x, cx - size * 2, cy - size, cx + size * 2, cy + size, tone); x.fillText(text, cx, cy); x.restore();
 }
+// Text so setzen, dass er garantiert in maxW × maxLines passt (verkleinert, trennt notfalls lange Wörter)
+export function fitText(x, text, maxW, maxLines, size, minSize, fontFn) {
+  text = String(text || '').trim(); if (!text) return { size, lines: [] };
+  const split = (sz) => { x.font = fontFn(sz); const out = [];
+    for (const w of text.split(/\s+/)) { if (x.measureText(w).width <= maxW) { out.push(w); continue; }
+      let cur = ''; for (const ch of w) { if (x.measureText(cur + ch + '-').width > maxW && cur) { out.push(cur + '-'); cur = ch; } else cur += ch; } if (cur) out.push(cur); }
+    const lines = []; let cur = ''; for (const w of out) { const t = cur ? cur + (cur.endsWith('-') ? '' : ' ') + w : w; if (x.measureText(t).width > maxW && cur) { lines.push(cur); cur = w; } else cur = t; } if (cur) lines.push(cur); return lines; };
+  let sz = size, lines = split(sz);
+  while ((lines.length > maxLines || lines.some((l) => x.measureText(l).width > maxW)) && sz > minSize) { sz = Math.max(minSize, sz * 0.93); lines = split(sz); }
+  if (lines.length > maxLines) { lines = lines.slice(0, maxLines); lines[maxLines - 1] = lines[maxLines - 1].replace(/\s*\S*$/, '') + ' …'; }
+  x.font = fontFn(sz); return { size: sz, lines };
+}
+
 export function cover({ title, subtitle = '', author, genre, seed, text = '', bg = 'leatherNv', frame = 'deco', font = 'Cinzel', tone = 'gold', w = 1200, h = 1800 }) {
-  const c = canvas(w, h); const x = c.getContext('2d');
+  const c = canvas(w, h); const x = c.getContext('2d'); const k = w / 1200;
   x.fillStyle = x.createPattern(texture(bg, 512, 512, seed), 'repeat'); x.fillRect(0, 0, w, h);
   const sh = x.createRadialGradient(w / 2, h * 0.45, w * 0.2, w / 2, h / 2, h * 0.75); sh.addColorStop(0, 'rgba(255,255,255,.06)'); sh.addColorStop(1, 'rgba(0,0,0,.55)'); x.fillStyle = sh; x.fillRect(0, 0, w, h);
-  // Fenster mit Illustration
-  const iw = w * 0.74, ih = h * 0.46, ix = (w - iw) / 2, iy = h * 0.29;
-  x.save(); x.shadowColor = 'rgba(0,0,0,.7)'; x.shadowBlur = 40; x.shadowOffsetY = 18; x.drawImage(illustration({ genre, seed, text, frame, tone, w: iw, h: ih }), ix, iy); x.restore();
-  // Zierlinien
-  x.strokeStyle = goldGrad(x, 0, 0, w, 0, tone); x.lineWidth = 3; x.strokeRect(w * 0.05, w * 0.05, w * 0.9, h - w * 0.1); x.lineWidth = 1; x.strokeRect(w * 0.065, w * 0.065, w * 0.87, h - w * 0.13);
-  // Titel
-  let size = 120; x.font = `700 ${size}px "${font}"`; let lines = wrap(x, title, w * 0.8);
-  while ((lines.length > 3 || lines.some((l) => x.measureText(l).width > w * 0.8)) && size > 40) { size -= 6; x.font = `700 ${size}px "${font}"`; lines = wrap(x, title, w * 0.8); }
-  const ty = h * 0.165 - (lines.length - 1) * size * 0.55; lines.forEach((l, i) => foilText(x, l, w / 2, ty + i * size * 1.1, `700 ${size}px "${font}"`, tone, size));
-  if (subtitle) { x.font = `italic 400 ${Math.round(size * 0.32)}px "Cormorant Garamond"`; x.fillStyle = 'rgba(255,240,210,.85)'; x.textAlign = 'center'; x.fillText(subtitle, w / 2, iy - size * 0.35); }
-  // Ornament
-  x.strokeStyle = goldGrad(x, w * 0.3, 0, w * 0.7, 0, tone); x.lineWidth = 2; const oy = h * 0.82; x.beginPath(); x.moveTo(w * 0.28, oy); x.lineTo(w * 0.45, oy); x.moveTo(w * 0.55, oy); x.lineTo(w * 0.72, oy); x.stroke(); x.save(); x.translate(w / 2, oy); x.rotate(Math.PI / 4); x.fillStyle = x.strokeStyle; x.fillRect(-9, -9, 18, 18); x.restore();
-  foilText(x, author || 'Unbekannt', w / 2, h * 0.88, `400 ${58}px "${font}"`, tone, 58);
-  x.font = '400 26px "Cinzel"'; x.fillStyle = 'rgba(255,235,190,.7)'; x.textAlign = 'center'; x.fillText('M B  Y O U  ·  D E I N E  G E S C H I C H T E', w / 2, h * 0.935);
+  const m = w * 0.05; const inner = w - 2 * m; const tw = inner * 0.86; // nutzbare Textbreite innerhalb der Zierlinien
+  const iw = w * 0.74, ih = Math.min(h * 0.46, iw * 0.95), ix = (w - iw) / 2, iy = h * 0.3;
+  x.save(); x.shadowColor = 'rgba(0,0,0,.7)'; x.shadowBlur = 40 * k; x.shadowOffsetY = 18 * k; x.drawImage(illustration({ genre, seed, text, frame, tone, w: Math.round(iw), h: Math.round(ih) }), ix, iy); x.restore();
+  x.strokeStyle = goldGrad(x, 0, 0, w, 0, tone); x.lineWidth = Math.max(1.5, 3 * k); x.strokeRect(m, m, w - 2 * m, h - 2 * m); x.lineWidth = Math.max(1, k); x.strokeRect(m * 1.3, m * 1.3, w - 2.6 * m, h - 2.6 * m);
+  // Titelblock zwischen oberer Zierlinie und Bildfenster
+  const subH = subtitle ? 46 * k : 0; const top = m * 1.3 + 26 * k, bottom = iy - 22 * k - subH; const areaH = bottom - top;
+  let T = fitText(x, title, tw, 3, 120 * k, 22 * k, (z) => `700 ${z}px "${font}"`);
+  while (T.lines.length * T.size * 1.12 > areaH && T.size > 18 * k) T = fitText(x, title, tw, 3, T.size * 0.92, 16 * k, (z) => `700 ${z}px "${font}"`);
+  const lh = T.size * 1.12; const ty0 = top + (areaH - T.lines.length * lh) / 2 + lh / 2;
+  T.lines.forEach((l, i) => foilText(x, l, w / 2, ty0 + i * lh, `700 ${T.size}px "${font}"`, tone, T.size));
+  if (subtitle) { const S = fitText(x, subtitle, tw, 1, 40 * k, 14 * k, (z) => `italic 400 ${z}px "Cormorant Garamond"`); x.fillStyle = 'rgba(255,240,210,.9)'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(S.lines[0], w / 2, iy - 26 * k); }
+  // Ornament & Autor im unteren Feld
+  const by = iy + ih; const free = h - 1.3 * m - by; const oy = by + free * 0.28;
+  x.strokeStyle = goldGrad(x, w * 0.3, 0, w * 0.7, 0, tone); x.lineWidth = Math.max(1, 2 * k); x.beginPath(); x.moveTo(w * 0.28, oy); x.lineTo(w * 0.45, oy); x.moveTo(w * 0.55, oy); x.lineTo(w * 0.72, oy); x.stroke();
+  x.save(); x.translate(w / 2, oy); x.rotate(Math.PI / 4); x.fillStyle = x.strokeStyle; x.fillRect(-9 * k, -9 * k, 18 * k, 18 * k); x.restore();
+  const A = fitText(x, author || 'Unbekannt', tw, 1, 58 * k, 12 * k, (z) => `400 ${z}px "${font}"`); foilText(x, A.lines[0], w / 2, by + free * 0.55, `400 ${A.size}px "${font}"`, tone, A.size);
+  if ('letterSpacing' in x) x.letterSpacing = Math.round(5 * k) + 'px'; const F = fitText(x, 'MB YOU · DEINE GESCHICHTE', tw, 1, 24 * k, 8 * k, (z) => `400 ${z}px "Cinzel"`); x.fillStyle = 'rgba(255,235,190,.7)'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(F.lines[0], w / 2, by + free * 0.82); if ('letterSpacing' in x) x.letterSpacing = '0px';
   return c;
 }
 export function backCover({ title, blurb, author, vita, date, genre, seed, bg = 'leatherNv', font = 'Cinzel', bodyFont = 'Cormorant Garamond', tone = 'gold', photo = null, w = 1200, h = 1800 }) {
-  const c = canvas(w, h); const x = c.getContext('2d');
+  const c = canvas(w, h); const x = c.getContext('2d'); const k = w / 1200; const m = w * 0.05; const tw = (w - 2 * m) * 0.86;
   x.fillStyle = x.createPattern(texture(bg, 512, 512, seed), 'repeat'); x.fillRect(0, 0, w, h);
   x.fillStyle = 'rgba(0,0,0,.35)'; x.fillRect(0, 0, w, h);
-  x.strokeStyle = goldGrad(x, 0, 0, w, 0, tone); x.lineWidth = 3; x.strokeRect(w * 0.05, w * 0.05, w * 0.9, h - w * 0.1);
-  { let ts = 64; x.font = `700 ${ts}px "${font}"`; let tl = wrap(x, title, w * 0.8); while ((tl.length > 2 || tl.some((l) => x.measureText(l).width > w * 0.8)) && ts > 28) { ts -= 4; x.font = `700 ${ts}px "${font}"`; tl = wrap(x, title, w * 0.8); }
-    tl.forEach((l, i) => foilText(x, l, w / 2, h * 0.085 + i * ts * 1.1 - (tl.length - 1) * ts * 0.3, `700 ${ts}px "${font}"`, tone, ts)); }
-  // Kurzbeschreibung auf Pergament-Karte
-  const px = w * 0.11, py = h * 0.16, pw = w * 0.78, ph = h * 0.42; x.save(); x.shadowColor = 'rgba(0,0,0,.6)'; x.shadowBlur = 30; x.fillStyle = x.createPattern(texture('parchment', 512, 512, seed), 'repeat'); roundRect(x, px, py, pw, ph, 14); x.fill(); x.restore();
-  drawFrame((() => { x.save(); x.translate(px, py); return x; })(), pw, ph, 'minimal', tone); x.restore();
-  x.fillStyle = '#2b1d10'; let fs = 40; x.font = `italic 400 ${fs}px "${bodyFont}"`; let lines = wrap(x, blurb, pw * 0.82);
-  while (lines.length * fs * 1.35 > ph * 0.82 && fs > 22) { fs -= 2; x.font = `italic 400 ${fs}px "${bodyFont}"`; lines = wrap(x, blurb, pw * 0.82); }
-  x.textAlign = 'center'; const sy = py + ph / 2 - (lines.length - 1) * fs * 0.675; lines.forEach((l, i) => x.fillText(l, w / 2, sy + i * fs * 1.35));
+  x.strokeStyle = goldGrad(x, 0, 0, w, 0, tone); x.lineWidth = Math.max(1.5, 3 * k); x.strokeRect(m, m, w - 2 * m, h - 2 * m);
+  const T = fitText(x, title, tw, 2, 64 * k, 14 * k, (z) => `700 ${z}px "${font}"`);
+  T.lines.forEach((l, i) => foilText(x, l, w / 2, h * 0.085 + (i - (T.lines.length - 1) / 2) * T.size * 1.1, `700 ${T.size}px "${font}"`, tone, T.size));
+  // Klappentext auf Pergamentkarte
+  const px = w * 0.11, py = h * 0.155, pw = w * 0.78, ph = h * 0.43;
+  x.save(); x.shadowColor = 'rgba(0,0,0,.6)'; x.shadowBlur = 30 * k; x.fillStyle = x.createPattern(texture('parchment', 512, 512, seed), 'repeat'); roundRect(x, px, py, pw, ph, 14 * k); x.fill(); x.restore();
+  x.save(); x.translate(px, py); drawFrame(x, pw, ph, 'minimal', tone); x.restore();
+  const bw = pw * 0.8; const paras = String(blurb || '').split(/\n+/).filter(Boolean); let fs = 40 * k, L = [];
+  const lay = (z) => { x.font = `italic 400 ${z}px "${bodyFont}"`; const out = []; paras.forEach((p, i) => { out.push(...fitText(x, p, bw, 99, z, z, (q) => `italic 400 ${q}px "${bodyFont}"`).lines); if (i < paras.length - 1) out.push(''); }); return out; };
+  L = lay(fs); while (L.length * fs * 1.35 > ph * 0.84 && fs > 12 * k) { fs *= 0.94; L = lay(fs); }
+  x.font = `italic 400 ${fs}px "${bodyFont}"`; x.fillStyle = '#2b1d10'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  const sy = py + ph / 2 - (L.length - 1) * fs * 0.675; L.forEach((l, i) => x.fillText(l, w / 2, sy + i * fs * 1.35));
   // Autor
-  const ay = h * 0.64; x.textAlign = 'left';
-  if (photo) { x.save(); x.beginPath(); x.arc(w * 0.2, ay + 90, 85, 0, 7); x.clip(); x.drawImage(photo, w * 0.2 - 85, ay + 5, 170, 170); x.restore(); x.strokeStyle = goldGrad(x, 0, 0, w, 0, tone); x.lineWidth = 4; x.beginPath(); x.arc(w * 0.2, ay + 90, 87, 0, 7); x.stroke(); }
+  const ay = h * 0.63; const pr = 85 * k; x.textAlign = 'left'; x.textBaseline = 'alphabetic';
+  if (photo) { x.save(); x.beginPath(); x.arc(w * 0.2, ay + pr + 5 * k, pr, 0, 7); x.clip(); x.drawImage(photo, w * 0.2 - pr, ay + 5 * k, pr * 2, pr * 2); x.restore(); x.strokeStyle = goldGrad(x, 0, 0, w, 0, tone); x.lineWidth = 4 * k; x.beginPath(); x.arc(w * 0.2, ay + pr + 5 * k, pr + 2 * k, 0, 7); x.stroke(); }
   const ax = photo ? w * 0.33 : w * 0.11; const aw = photo ? w * 0.56 : w * 0.78;
-  x.fillStyle = goldGrad(x, ax, 0, ax + aw, 0, tone); x.font = `700 40px "${font}"`; x.fillText(author || '', ax, ay + 30);
-  x.fillStyle = 'rgba(255,240,215,.9)'; x.font = `400 28px "${bodyFont}"`; wrap(x, vita || '', aw).slice(0, 7).forEach((l, i) => x.fillText(l, ax, ay + 80 + i * 36));
-  x.textAlign = 'center'; x.fillStyle = 'rgba(255,235,190,.75)'; { const ft = `${date || ''}  ·  Erstellt mit MB You – Deine Geschichte`; let fz = 26; x.font = `400 ${fz}px "Cinzel"`; while (x.measureText(ft).width > w * 0.8 && fz > 12) { fz--; x.font = `400 ${fz}px "Cinzel"`; } x.fillText(ft, w / 2, h * 0.92); }
-  x.font = '400 22px "Cinzel"'; x.fillText('Bionik-Software · Michael Benter', w / 2, h * 0.95);
+  const A = fitText(x, author || '', aw, 1, 40 * k, 12 * k, (z) => `700 ${z}px "${font}"`); x.fillStyle = goldGrad(x, ax, 0, ax + aw, 0, tone); x.fillText(A.lines[0] || '', ax, ay + 30 * k);
+  let vs = 28 * k; let V = fitText(x, vita || '', aw, 99, vs, vs, (z) => `400 ${z}px "${bodyFont}"`); while (V.lines.length * vs * 1.3 > h * 0.22 && vs > 11 * k) { vs *= 0.93; V = fitText(x, vita || '', aw, 99, vs, vs, (z) => `400 ${z}px "${bodyFont}"`); }
+  x.fillStyle = 'rgba(255,240,215,.92)'; x.font = `400 ${vs}px "${bodyFont}"`; V.lines.forEach((l, i) => x.fillText(l, ax, ay + 80 * k + i * vs * 1.3));
+  x.textAlign = 'center'; x.fillStyle = 'rgba(255,235,190,.75)';
+  const D = fitText(x, `${date || ''}  ·  Erstellt mit MB You – Deine Geschichte`, w - 2.6 * m, 1, 26 * k, 8 * k, (z) => `400 ${z}px "Cinzel"`); x.fillText(D.lines[0], w / 2, h * 0.92);
+  const B = fitText(x, 'Bionik-Software · Michael Benter', w - 2.6 * m, 1, 22 * k, 8 * k, (z) => `400 ${z}px "Cinzel"`); x.fillText(B.lines[0], w / 2, h * 0.95);
   return c;
 }

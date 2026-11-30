@@ -3,9 +3,12 @@ import * as AU from './audio.js';
 import { TEXTURES, FRAMES, PALETTES, texture, textureURL, illustration, cover, backCover, drawScene, canvas } from './art.js';
 import { GENRES, STYLES, LENGTHS } from './genres.js';
 import { generateStory, continueStory, makeSummary, makeBlurb, makeVita } from './engine.js';
-import { AI_DEFAULTS, aiGenerate, aiContinue, aiExtras, aiTest } from './ai.js';
+import { AI_DEFAULTS, AI_LENGTHS, aiPlan, aiChapter, aiPlanContinuation, aiExtras, aiTest } from './ai.js';
+import { createFlipBook } from './flip.js';
+import { buildEpub } from './epub.js';
+import { buildPlayer, parseImport } from './player.js';
 import * as TTS from './tts.js';
-import { exportPDF, saveFile, renderBook } from './book.js';
+import { exportPDF, saveFile, renderBook, layoutBook, drawPage, fileName, b64FromBytes } from './book.js';
 
 const VERSION = '1.0.0';
 const $ = (s, el = document) => el.querySelector(s);
@@ -60,7 +63,7 @@ document.addEventListener('click', (e) => { const b = e.target.closest('button,.
 
 function topbar(html) { $('#topbar').innerHTML = html; }
 function backBtn() { return `<button class="ib" data-act="back" aria-label="Zurück">${icon('back')}</button>`; }
-function go(view, arg, push = true) { stopReading(); closeSheet(); if (push && S.view) S.stack.push([S.view, S.arg]); S.view = view; S.arg = arg; $('#toolbar').classList.add('hidden'); $('#view').style.cssText = ''; $('#view').scrollTop = 0; VIEWS[view](arg); }
+function go(view, arg, push = true) { stopReading(); closeSheet(); destroyBook(); $('#view').classList.remove('bookview'); if (push && S.view) S.stack.push([S.view, S.arg]); S.view = view; S.arg = arg; $('#toolbar').classList.add('hidden'); $('#view').style.cssText = ''; $('#view').scrollTop = 0; VIEWS[view](arg); }
 function back() { if ($('#sheet').classList.contains('show')) return closeSheet(); const p = S.stack.pop(); if (p) { snd('back'); go(p[0], p[1], false); } else if (isNative) { try { plugin('App').minimizeApp(); } catch (e) {} } }
 document.addEventListener('click', (e) => { const a = e.target.closest('[data-act]'); if (!a) return; const act = a.dataset.act; if (act === 'back') back(); else if (ACTS[act]) ACTS[act](a, e); });
 
@@ -88,7 +91,7 @@ VIEWS.home = () => {
   const lib = S.stories.slice().sort((a, b) => b.updated - a.updated);
   $('#view').innerHTML = `
     <div class="hero" id="heroArt"><h2>Erzähl mir von dir …</h2><p>Ein paar Worte genügen – MB You webt daraus deine ganz persönliche Geschichte, mit Cover, Bildern, Klang und Stimme.</p>
-      <div class="row"><button class="btn gold" data-act="newStory">${icon('sparkle')} Neue Geschichte</button></div></div>
+      <div class="row wrap"><button class="btn gold" data-act="newStory">${icon('sparkle')} Neue Geschichte</button><button class="btn ghost" style="color:#fff;border-color:rgba(255,255,255,.4)" data-act="importBook">Buch importieren</button></div></div>
     <div class="sec-title">Deine Bibliothek (${lib.length})</div>
     ${lib.length ? `<div class="lib">${lib.map((s) => `<div class="book" data-open="${s.id}"><div class="cv">${s.cover?.thumb ? `<img src="${s.cover.thumb}" alt="">` : ''}</div><b>${esc(s.title)}</b><small>${s.genres.map((g) => GENRES[g]?.icon || '').join(' ')} · ${new Date(s.updated).toLocaleDateString('de-DE')}</small></div>`).join('')}</div>`
       : `<div class="card center muted">Noch keine Geschichten. Tippe auf <b>Neue Geschichte</b> und lass dich überraschen.</div>`}
@@ -108,7 +111,11 @@ VIEWS.wizard = (step = 0) => {
   let body = '';
   if (step === 0) {
     const h = d.hero; const f = (k, l, ph, type = 'text') => `<label class="f"><span>${l}</span><input class="inp" data-h="${k}" type="${type}" value="${esc(h[k])}" placeholder="${esc(ph)}"></label>`;
-    body = `<h2 style="font-size:20px;margin-bottom:4px">Wer ist die Hauptfigur?</h2><p class="muted" style="margin-top:0">Wenige Worte reichen – alles ist optional außer dem Namen.</p>
+    body = `<h2 style="font-size:20px;margin-bottom:4px">Worum soll es gehen?</h2><p class="muted" style="margin-top:0">Beschreibe deine Idee in eigenen Worten – der KI-Autor setzt sie folgerichtig um.</p>
+      <div class="card"><label class="f"><span>Deine Handlungsidee</span><textarea class="inp" data-d="idea" placeholder="z. B. Drei Brüder, die nichts voneinander wissen, werden vom Schicksal in Hamburg zusammengeführt …">${esc(d.idea || '')}</textarea></label>
+        <label class="f" style="margin:0"><span>Weitere Figuren (optional)</span><textarea class="inp" data-d="cast" style="min-height:64px" placeholder="z. B. Jonas (34, Seemann), Karl (41, Arzt), Theo (29, Musiker)">${esc(d.cast || '')}</textarea></label>
+        ${useAI ? '' : '<p class="muted" style="font-size:12px;margin:10px 0 0">Hinweis: Eine eigene Handlungsidee setzt nur der <b>KI-Autor</b> um (Einstellungen › KI-Autor). Der Offline-Erzähler arbeitet mit Textbausteinen.</p>'}</div>
+      <h2 style="font-size:20px;margin:18px 0 4px">Wer ist die Hauptfigur?</h2><p class="muted" style="margin-top:0">Wenige Worte reichen – alles ist optional außer dem Namen.</p>
       <div class="card">${f('name', 'Name *', 'z. B. Michael')}
         <label class="f"><span>Geschlecht</span><div class="seg" id="gender"><button data-g="f" class="${h.gender !== 'm' ? 'on' : ''}">weiblich</button><button data-g="m" class="${h.gender === 'm' ? 'on' : ''}">männlich</button></div></label>
         <div class="grid2">${f('age', 'Alter', 'z. B. 42', 'number')}${f('job', 'Beruf', 'z. B. Tischler')}</div>
@@ -122,8 +129,8 @@ VIEWS.wizard = (step = 0) => {
   } else {
     body = `<h2 style="font-size:20px;margin-bottom:10px">Stil & Länge</h2>
       <div class="sec-title">Erzählstil</div><div class="grid2" id="styles">${Object.entries(STYLES).map(([k, s]) => `<div class="stylecard ${d.style === k ? 'on' : ''}" data-s="${k}"><b>${s.name}</b><small>${s.desc}</small></div>`).join('')}</div>
-      <div class="sec-title">Länge</div><div class="seg" id="len">${Object.entries(LENGTHS).map(([k, l]) => `<button data-l="${k}" class="${d.length === k ? 'on' : ''}">${l.name}<br><small style="font-weight:400">${l.chapters} Kapitel</small></button>`).join('')}</div>
-      <p class="muted" style="font-size:12px">Die Länge kannst du später im Leser jederzeit ändern.</p>
+      <div class="sec-title">Länge</div><div class="seg" id="len">${Object.entries(LENGTHS).map(([k, l]) => `<button data-l="${k}" class="${d.length === k ? 'on' : ''}">${l.name}<br><small style="font-weight:400">${useAI && d.mode !== 'offline' ? `${AI_LENGTHS[k].chapters} Kap. · je ~${Math.round(AI_LENGTHS[k].words / 300)} S.` : `${l.chapters} Kapitel`}</small></button>`).join('')}</div>
+      <p class="muted" style="font-size:12px">${useAI ? 'KI-Autor: „Lang“ = 8 Kapitel mit je ca. 2.800 Wörtern (rund 9 Buchseiten pro Kapitel). Das Schreiben dauert je nach Länge 5–20 Minuten. ' : 'Offline-Erzähler: kurze Skizzen aus Textbausteinen – für lange, schlüssige Bücher den KI-Autor aktivieren. '}Die Länge kannst du später ändern.</p>
       <div class="sec-title">Feinschliff</div><div class="card">
         <label class="f"><span>Eigener Titel (optional)</span><input class="inp" id="dTitle" value="${esc(d.title)}" placeholder="wird sonst automatisch erfunden"></label>
         <label class="f"><span>Autor/in (für Cover & Vita)</span><input class="inp" id="dAuthor" value="${esc(d.author.name)}" placeholder="dein Name"></label>
@@ -134,6 +141,7 @@ VIEWS.wizard = (step = 0) => {
   $('#view').innerHTML = steps + body + `<div class="footer-actions">${step > 0 ? `<button class="btn ghost" data-act="wizPrev">Zurück</button>` : ''}<button class="btn ${step === 2 ? 'gold' : ''} grow" data-act="wizNext">${step === 2 ? icon('sparkle') + ' Geschichte erschaffen' : 'Weiter'}</button></div>`;
   const v = $('#view');
   $$('[data-h]', v).forEach((i) => i.oninput = () => (d.hero[i.dataset.h] = i.value));
+  $$('[data-d]', v).forEach((i) => i.oninput = () => (d[i.dataset.d] = i.value));
   $$('#gender button', v).forEach((b) => b.onclick = () => { d.hero.gender = b.dataset.g; $$('#gender button', v).forEach((x) => x.classList.toggle('on', x === b)); });
   $$('#genres .chip', v).forEach((b) => b.onclick = () => toggleGenre(b.dataset.g, d.genres, () => b.classList.toggle('on', d.genres.includes(b.dataset.g))));
   $$('#styles .stylecard', v).forEach((b) => b.onclick = () => { d.style = b.dataset.s; $$('#styles .stylecard', v).forEach((x) => x.classList.toggle('on', x === b)); });
@@ -164,6 +172,7 @@ function designVars(s) {
   return { color: D.textColor === 'auto' ? (light ? '#231a10' : '#efe6d2') : D.textColor, accent: D.accent === 'auto' ? (light ? '#8a6418' : '#e0c27a') : D.accent, light };
 }
 function applyDesign() {
+  if (BK) { clearTimeout(applyDesign._t); applyDesign._t = setTimeout(() => renderBookMode(), 250); return; }
   const s = story(); const D = s.design; const v = $('#view'); const dv = designVars(s);
   v.style.backgroundImage = `url(${textureURL(D.bg, 512, 512, s.seed)})`; v.style.backgroundSize = '512px'; v.style.backgroundColor = dv.light ? '#efe6d2' : '#111';
   const p = $('.paper', v); if (!p) return;
@@ -172,17 +181,19 @@ function applyDesign() {
   $$('.p.first', p).forEach((x) => x.classList.toggle('dropcap', !!D.dropcap));
 }
 
-VIEWS.reader = () => {
+VIEWS.reader = (scrollTo) => {
   const s = story(); if (!s) return go('home');
-  topbar(`${backBtn()}<h1>${esc(s.title)}</h1><button class="ib" data-act="more" aria-label="Mehr">${icon('more')}</button>`);
-  renderStory();
+  const bookMode = S.settings.viewMode === 'book';
+  topbar(`${backBtn()}<h1>${esc(s.title)}</h1><button class="ib" data-act="viewMode" aria-label="Ansicht wechseln" title="${bookMode ? 'Scroll-Ansicht' : 'Buch-Ansicht (umblättern)'}">${icon(bookMode ? 'length' : 'book')}</button><button class="ib" data-act="more" aria-label="Mehr">${icon('more')}</button>`);
+  renderStory(typeof scrollTo === 'string' ? scrollTo : null);
   $('#toolbar').classList.remove('hidden');
   $('#toolbar').innerHTML = [['read', 'play', 'Vorlesen'], ['music', 'music', 'Musik'], ['cont', 'plus', 'Weiter'], ['design', 'palette', 'Design'], ['bookx', 'book', 'Buch']].map(([a, i, l]) => `<button class="tool" data-act="${a}" id="tb_${a}">${icon(i)}${l}</button>`).join('');
   updateReadBtn();
 };
 
 function renderStory(scrollTo) {
-  const s = story(); const v = $('#view');
+  if (S.settings.viewMode === 'book') { const m = scrollTo && scrollTo.match(/#ch(\d+)/); return renderBookMode(m ? `h:${m[1]}` : null); }
+  destroyBook(); const s = story(); const v = $('#view'); v.classList.remove('bookview');
   v.innerHTML = `<article class="paper"><div class="ttl"><small>${s.genres.map((g) => GENRES[g]?.name).join(' · ')}</small><h2>${esc(s.title)}</h2>${s.subtitle ? `<div style="font-style:italic;opacity:.8;margin-top:6px">${esc(s.subtitle)}</div>` : ''}${ORN}<small>${esc(s.author?.name || '')}</small></div>
     ${s.chapters.map((c, ci) => `<section class="chapter" id="ch${ci}"><div class="kap">Kapitel ${ci + 1}</div><h3>${esc(c.title)}</h3>${ORN}
       ${((fi) => c.paras.map((p, pi) => `${p.img ? `<img class="illu" data-ci="${ci}" data-pi="${pi}" alt="Illustration" loading="lazy">` : ''}<p class="p ${pi === fi ? 'first' : ''}" data-ci="${ci}" data-pi="${pi}">${esc(p.text)}${p.sfx?.length ? `<span class="badges">${p.sfx.map((x) => `<span class="badge" data-sfx="${x}">${AU.SFX[x]?.icon} ${AU.SFX[x]?.name}</span>`).join('')}</span>` : ''}</p>`).join(''))(Math.max(0, c.paras.findIndex((p) => p.text.length > 80)))}
@@ -197,6 +208,38 @@ function renderStory(scrollTo) {
   if (scrollTo) { const el = $(scrollTo, v); if (el) setTimeout(() => el.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60); }
 }
 function persist() { const s = story(); s.updated = Date.now(); saveStories(); }
+
+/* ---------- Buch-Ansicht mit realistischem Umblättern ---------- */
+let BK = null;
+function destroyBook() { if (BK) { BK.flip.destroy(); BK = null; } }
+function renderBookMode(targetKey) {
+  const s = story(); const v = $('#view'); const keepKey = targetKey || (BK ? BK.keyAt(BK.flip.current) : null); destroyBook();
+  v.innerHTML = ''; v.classList.add('bookview'); v.style.backgroundImage = ''; v.scrollTop = 0;
+  const host = document.createElement('div'); host.className = 'bookhost'; v.appendChild(host);
+  const D = s.design; const dv = designVars(s); const dpr = Math.min(2.5, window.devicePixelRatio || 1);
+  const build = () => { const r = host.getBoundingClientRect(); const W = Math.round(r.width * dpr), H = Math.round(r.height * dpr);
+    const o = { w: W, h: H, fs: Math.round(D.size * dpr), lh: D.lh, paper: D.bg, ink: dv.color, accent: dv.accent, font: D.font, head: D.headFont, tone: D.tone, margin: Math.round(Math.min(W, H) * 0.08) };
+    return { o, L: layoutBook(s, o) }; };
+  let { o, L } = build(); const cache = new Map(); let photo = null; photoImg(s).then((p) => { photo = p; });
+  const getPage = (i) => { const hk = BK && BK.hl && BK.pagesOf(BK.hl).includes(i) ? BK.hl : ''; const k = i + '|' + hk; if (!cache.has(k)) { if (cache.size > 10) cache.delete(cache.keys().next().value); cache.set(k, drawPage(L, i, s, o, photo, hk)); } return cache.get(k); };
+  const flip = createFlipBook(host, { count: L.pages.length, getPage, sound: (vol) => AU.pageFlip(vol || 1), onTurn: (i) => { pageInfo(i); },
+    onTap: () => $('#toolbar').classList.toggle('hidden'), backColor: dv.light ? '#efe7d6' : '#2a2622' });
+  BK = { flip, hl: null, get L() { return L; },
+    pagesOf: (key) => [...new Set((L.segs[key] || []).map((x) => x.page).concat(L.paraPage[key] ?? []))],
+    keyAt: (i) => Object.keys(L.paraPage).find((k) => L.paraPage[k] === i) || null,
+    setHL: (key) => { const old = BK.hl; BK.hl = key; [...(old ? BK.pagesOf(old) : []), ...(key ? BK.pagesOf(key) : [])].forEach((pg) => [...cache.keys()].filter((k) => k.startsWith(pg + '|')).forEach((k) => cache.delete(k))); flip.redraw(); },
+    rebuild: () => { const key = BK.keyAt(flip.current); ({ o, L } = build()); cache.clear(); flip.count = L.pages.length; flip.current = Math.min(L.pages.length - 1, key && L.paraPage[key] !== undefined ? L.paraPage[key] : flip.current); flip.redraw(); pageInfo(flip.current); } };
+  flip.onResize = () => BK && BK.rebuild();
+  const info = document.createElement('div'); info.className = 'pageinfo'; v.appendChild(info);
+  const pageInfo = (i) => { const pg = L.pages[i]; info.textContent = pg.kind === 'cover' ? 'Cover' : pg.kind === 'back' ? 'Rückseite' : `Seite ${i + 1} / ${L.pages.length}`; };
+  if (keepKey && L.paraPage[keepKey] !== undefined) flip.goTo(L.paraPage[keepKey], false);
+  pageInfo(flip.current);
+}
+async function bookGoTo(page, token) {
+  if (!BK) return; const f = BK.flip;
+  if (page < f.current || page - f.current > 2) { f.goTo(page, false); return; }
+  while (BK && f.current < page && S.reading === token) { if (f.isBusy()) { await pause(80); continue; } f.next(650); await pause(720); }
+}
 
 function passageSheet(ci, pi) {
   const s = story(); const p = s.chapters[ci].paras[pi]; const pel = $(`.p[data-ci="${ci}"][data-pi="${pi}"]`); $$('.p.sel').forEach((x) => x.classList.remove('sel')); pel?.classList.add('sel');
@@ -245,25 +288,31 @@ async function startReading(ci = 0, pi = 0) {
   AU.duckMusic(true); const T = S.settings.tts;
   try {
     for (let c = ci; c < s.chapters.length; c++) {
-      if (pi === 0 || c > ci) { $(`#ch${c}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); await TTS.speak(`Kapitel ${c + 1}. ${s.chapters[c].title}.`, T); await pause(400); }
+      if (pi === 0 || c > ci) { if (BK) await bookGoTo(BK.L.paraPage[`h:${c}`], token); else $(`#ch${c}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); if (S.reading !== token) return; await TTS.speak(`Kapitel ${c + 1}. ${s.chapters[c].title}.`, T); await pause(400); }
       const paras = s.chapters[c].paras;
       for (let p = c === ci ? pi : 0; p < paras.length; p++) {
-        if (S.reading !== token) return; S.pos = { ci: c, pi: p };
-        const el = $(`.p[data-ci="${c}"][data-pi="${p}"]`); $$('.p.reading').forEach((x) => x.classList.remove('reading')); el?.classList.add('reading'); el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        if (S.reading !== token) return; S.pos = { ci: c, pi: p }; const key = `${c}:${p}`;
         if (S.settings.autoSfx) (paras[p].sfx || []).forEach((k, i) => setTimeout(() => AU.playSfx(k), i * 700));
-        await TTS.speak(paras[p].text, T); if (S.reading !== token) return; await pause(250);
+        if (BK) {
+          const segs = BK.L.segs[key] || [{ page: BK.L.paraPage[key], text: paras[p].text }];
+          for (const sg of segs) { if (S.reading !== token) return; await bookGoTo(sg.page, token); if (!BK || S.reading !== token) return; BK.setHL(key); await TTS.speak(sg.text, T); }
+        } else {
+          const el = $(`.p[data-ci="${c}"][data-pi="${p}"]`); $$('.p.reading').forEach((x) => x.classList.remove('reading')); el?.classList.add('reading'); el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          await TTS.speak(paras[p].text, T);
+        }
+        if (S.reading !== token) return; await pause(250);
       }
     }
     toast('Ende der Geschichte. ✨'); snd('done');
-  } finally { if (S.reading === token) { S.reading = null; AU.duckMusic(false); $$('.p.reading').forEach((x) => x.classList.remove('reading')); updateReadBtn(); } }
+  } finally { if (S.reading === token) { S.reading = null; AU.duckMusic(false); $$('.p.reading').forEach((x) => x.classList.remove('reading')); if (BK) BK.setHL(null); updateReadBtn(); } }
 }
-function stopReading() { if (!S.reading) return; S.reading = null; S.paused = false; TTS.stopSpeak(); AU.duckMusic(false); $$('.p.reading').forEach((x) => x.classList.remove('reading')); updateReadBtn(); }
+function stopReading() { if (!S.reading) return; S.reading = null; S.paused = false; TTS.stopSpeak(); AU.duckMusic(false); $$('.p.reading').forEach((x) => x.classList.remove('reading')); if (BK) BK.setHL(null); updateReadBtn(); }
 
 /* ---------- Aktionen ---------- */
 const ACTS = {
   theme: () => { const cur = document.documentElement.dataset.theme; S.settings.theme = cur === 'dark' ? 'light' : 'dark'; saveSettings(); applyTheme(); snd('toggle'); VIEWS[S.view](S.arg); },
   settings: () => go('settings'), about: () => go('about'),
-  newStory: () => { S.draft = { hero: { name: '', gender: 'f', age: '', job: '', place: '', traits: '', hobby: '', dream: '', companion: '', keywords: '' }, genres: [], style: 'classic', length: 'medium', title: '', author: { name: '' }, mode: 'ai', pov: 'er' }; go('wizard', 0); },
+  newStory: () => { S.draft = { hero: { name: '', gender: 'f', age: '', job: '', place: '', traits: '', hobby: '', dream: '', companion: '', keywords: '' }, genres: [], style: 'classic', length: 'medium', title: '', author: { name: '' }, mode: 'ai', pov: 'er', idea: '', cast: '' }; go('wizard', 0); },
   wizPrev: () => { snd('back'); VIEWS.wizard(S.wizStep - 1); $('#view').scrollTop = 0; },
   wizNext: async () => {
     const d = S.draft; const st = S.wizStep;
@@ -272,27 +321,73 @@ const ACTS = {
     if (st < 2) { snd('ok'); VIEWS.wizard(st + 1); $('#view').scrollTop = 0; return; }
     await createStory();
   },
-  read: () => { if (!S.reading) return startReading(0, 0); if (S.paused) { S.paused = false; startReading(S.pos.ci, S.pos.pi); } else { const pos = S.pos; stopReading(); S.pos = pos; S.paused = true; S.reading = null; updateReadBtnPaused(); } },
+  read: () => { if (!S.reading) { if (BK) { const k = BK.keyAt(BK.flip.current) || (Object.keys(BK.L.paraPage).filter((x) => BK.L.paraPage[x] >= BK.flip.current).sort((a, b) => BK.L.paraPage[a] - BK.L.paraPage[b])[0]); const m = k && k.match(/^(h:)?(\d+):?(\d+)?/); if (m) return startReading(+m[2], m[1] ? 0 : +m[3] || 0); } return startReading(0, 0); } if (S.paused) { S.paused = false; startReading(S.pos.ci, S.pos.pi); } else { const pos = S.pos; stopReading(); S.pos = pos; S.paused = true; S.reading = null; updateReadBtnPaused(); } },
+  viewMode: () => { S.settings.viewMode = S.settings.viewMode === 'book' ? 'scroll' : 'book'; saveSettings(); stopReading(); snd('page'); VIEWS.reader(); toast(S.settings.viewMode === 'book' ? 'Buch-Ansicht: wischen oder Seitenrand antippen zum Umblättern' : 'Scroll-Ansicht'); },
+  importBook: () => { const i = document.createElement('input'); i.type = 'file'; i.accept = '.html,.htm,.mbyou,.json,text/html,application/json'; i.onchange = async () => { const f = i.files[0]; if (!f) return; try { const st = parseImport(await f.text()); st.id = 's' + Date.now().toString(36); st.updated = Date.now(); makeThumb(st); S.stories.push(st); saveStories(); toast('„' + st.title + '“ importiert.'); snd('done'); VIEWS.home(); } catch (e) { toast(e.message, 5000); } }; i.click(); },
   music: () => musicSheet(), cont: () => continueSheet(), design: () => designSheet(), bookx: () => bookSheet(), more: () => moreSheet(),
 };
 function updateReadBtnPaused() { const b = $('#tb_read'); b.classList.add('on'); b.innerHTML = `${icon('play')}Weiter`; b.dataset.act = 'resume'; }
 ACTS.resume = (b) => { b.dataset.act = 'read'; startReading(S.pos.ci, S.pos.pi); };
 
+function newStoryObj(d, seed, mode) {
+  return { id: 's' + seed, created: Date.now(), updated: Date.now(), seed, mode, hero: { ...d.hero }, genres: d.genres.slice(), style: d.style, length: d.length, pov: d.pov, idea: d.idea || '', cast: d.cast || '',
+    title: d.title || '…', subtitle: '', chapters: [],
+    author: { name: d.author.name || '', date: new Date().toLocaleDateString('de-DE', { day: 'numeric', month: 'long', year: 'numeric' }), vita: '' },
+    design: { ...DEF_DESIGN, ...suggestDesign(d.genres[0]) }, cover: { bg: suggestDesign(d.genres[0]).coverBg, frame: GENRES[d.genres[0]].frame, font: suggestDesign(d.genres[0]).headFont } };
+}
 async function createStory() {
-  const d = S.draft; const useAI = S.settings.ai.provider !== 'off' && d.mode !== 'offline';
-  const L = loader(useAI ? 'Der KI-Autor schreibt …' : 'Deine Geschichte entsteht …', 'Figuren werden zum Leben erweckt'); snd('magic');
-  const seed = Date.now().toString(36);
+  const d = S.draft; const useAI = S.settings.ai.provider !== 'off' && d.mode !== 'offline'; const seed = Date.now().toString(36);
+  if (useAI) return aiCreate(d, seed);
+  const L = loader('Deine Geschichte entsteht …', 'Figuren werden zum Leben erweckt'); snd('magic');
   try {
-    let res;
-    if (useAI) res = await aiGenerate(S.settings.ai, { hero: d.hero, genres: d.genres, style: d.style, length: d.length, title: d.title, pov: d.pov });
-    else { await pause(900); L.set('Kapitel werden gesetzt …'); res = generateStory({ hero: d.hero, genres: d.genres, style: d.style, length: d.length, title: d.title, seed }); await pause(700); }
-    const s = { id: 's' + seed, created: Date.now(), updated: Date.now(), seed, mode: useAI ? 'ai' : 'offline', hero: { ...d.hero }, genres: d.genres.slice(), style: d.style, length: d.length, pov: d.pov,
-      title: res.title, subtitle: '', chapters: res.chapters, ctxSnapshot: res.ctxSnapshot, usedKeys: res.usedKeys,
-      author: { name: d.author.name || '', date: new Date().toLocaleDateString('de-DE', { day: 'numeric', month: 'long', year: 'numeric' }), vita: '' },
-      design: { ...DEF_DESIGN, ...suggestDesign(d.genres[0]) }, cover: { bg: suggestDesign(d.genres[0]).coverBg, frame: GENRES[d.genres[0]].frame, font: suggestDesign(d.genres[0]).headFont } };
+    await pause(900); L.set('Kapitel werden gesetzt …'); const res = generateStory({ hero: d.hero, genres: d.genres, style: d.style, length: d.length, title: d.title, seed }); await pause(500);
+    const s = newStoryObj(d, seed, 'offline'); Object.assign(s, { title: res.title, chapters: res.chapters, ctxSnapshot: res.ctxSnapshot, usedKeys: res.usedKeys });
     s.chapters[0].paras[0].img = { genre: d.genres[0], seed: seed + 'open', frame: GENRES[d.genres[0]].frame, tone: 'gold' };
     makeThumb(s); S.stories.push(s); saveStories(); S.cur = s.id; L.close(); snd('done'); S.stack = [['home']]; go('reader', null, false);
   } catch (e) { L.close(); snd('error'); toast(e.message || 'Fehler beim Erzeugen', 5000); console.error(e); }
+}
+
+/* ---------- KI-Autor: Plan + Kapitel einzeln ---------- */
+const countWords = (t) => (String(t).match(/\S+/g) || []).length;
+function progressUI(title) {
+  const d = document.createElement('div'); d.className = 'loader';
+  d.innerHTML = `<div style="max-width:330px;padding:24px"><div class="quill"></div><div id="pgT" style="font-size:17px">${esc(title)}</div><p id="pgS" style="min-height:2.6em"></p>
+    <div style="height:6px;background:rgba(255,255,255,.12);border-radius:3px;margin:10px 0"><i id="pgB" style="display:block;height:100%;width:2%;background:linear-gradient(90deg,#e0c27a,#b8913a);border-radius:3px;transition:width .4s"></i></div>
+    <p id="pgW" style="font-size:12px;font-variant-numeric:tabular-nums"></p><p style="font-size:11px;opacity:.65">Bitte die App geöffnet lassen. Fertige Kapitel werden laufend gespeichert.</p>
+    <button class="btn ghost small" id="pgX" style="color:#f3dfa6;border-color:rgba(243,223,166,.4);margin-top:8px">Abbrechen</button></div>`;
+  document.body.appendChild(d);
+  return { title: (t) => ($('#pgT', d).textContent = t), status: (t) => ($('#pgS', d).textContent = t), bar: (f) => ($('#pgB', d).style.width = Math.max(2, f * 100) + '%'), words: (t) => ($('#pgW', d).textContent = t), onCancel: (fn) => ($('#pgX', d).onclick = fn), close: () => d.remove() };
+}
+async function writeMissing(s, ui, signal) {
+  const cfg = S.settings.ai; const total = s.plan.chapters.length;
+  for (let i = s.chapters.length; i < total; i++) {
+    ui.title('Der KI-Autor schreibt …'); ui.status(`Kapitel ${i + 1} von ${total}: „${s.plan.chapters[i].title}“`); ui.bar(i / total);
+    const prev = s.chapters[i - 1] ? s.chapters[i - 1].paras.map((p) => p.text).join('\n\n') : '';
+    const ch = await aiChapter(cfg, s.plan, i, prev, signal, (t) => ui.words(`${countWords(t).toLocaleString('de-DE')} von ca. ${s.plan.words.toLocaleString('de-DE')} Wörtern`));
+    const g = ch.genres?.[0] || s.genres[0];
+    ch.paras[0].img = { genre: GENRES[g] ? g : s.genres[0], seed: s.seed + 'k' + i, frame: s.design.frame || GENRES[s.genres[0]].frame, tone: s.design.tone || 'gold' };
+    if (s.plan.chapters[i].cont) ch.cont = true;
+    s.chapters.push(ch); s.updated = Date.now(); saveStories();
+  }
+  ui.bar(1);
+}
+async function aiRun(s, fn) {
+  const ac = new AbortController(); const ui = progressUI('Der KI-Autor plant …'); ui.onCancel(() => ac.abort()); TTS.keepAwake(true); snd('magic');
+  try { await fn(ui, ac.signal); snd('done'); return true; }
+  catch (e) { console.error(e); snd('error'); toast(ac.signal.aborted ? 'Abgebrochen – bereits geschriebene Kapitel sind gespeichert.' : (e.message || 'Fehler beim Schreiben') + (s.chapters.length ? ' – Fortsetzen über ⋯ › „Fehlende Kapitel schreiben“.' : ''), 7000); return false; }
+  finally { TTS.keepAwake(false); ui.close(); }
+}
+async function aiCreate(d, seed) {
+  const s = newStoryObj(d, seed, 'ai');
+  await aiRun(s, async (ui, signal) => {
+    ui.status('Figuren, Schauplätze und ein lückenloser Kapitelplan entstehen …');
+    const plan = await aiPlan(S.settings.ai, { hero: d.hero, idea: d.idea, cast: d.cast, genres: d.genres, style: d.style, length: d.length, title: d.title, pov: d.pov }, signal, (t) => ui.words(`Plan: ${countWords(t)} Wörter`));
+    s.plan = plan; s.title = d.title || plan.title || s.title; s.subtitle = plan.subtitle || '';
+    S.stories.push(s); S.cur = s.id; saveStories();
+    await writeMissing(s, ui, signal);
+  });
+  if (s.chapters.length) { makeThumb(s); saveStories(); S.cur = s.id; S.stack = [['home']]; go('reader', null, false); }
+  else S.stories = S.stories.filter((x) => x !== s), saveStories();
 }
 function suggestDesign(g) {
   return ({ horror: { bg: 'stone', headFont: 'Creepster', font: 'IM Fell English', coverBg: 'leatherBl' }, comedy: { bg: 'halftone', headFont: 'Bangers', font: 'Lora', coverBg: 'halftone' }, romance: { bg: 'watercolorR', headFont: 'Great Vibes', font: 'Cormorant Garamond', coverBg: 'leatherRd' },
@@ -319,16 +414,21 @@ function continueSheet() {
     $('#cGo', sh).onclick = async () => {
       if (!c.genres.length) return toast('Mindestens ein Genre wählen.');
       Object.assign(c, { text: $('#cText', sh).value, person: $('#cPerson', sh).value, place: $('#cPlace', sh).value, style: $('#cStyle', sh).value });
-      closeSheet(); const L = loader('Die Geschichte wächst …', 'neue Wendungen werden eingewoben'); snd('magic');
+      closeSheet(); const start = s.chapters.length;
+      if (s.mode === 'ai' && S.settings.ai.provider !== 'off') {
+        const ok = await aiRun(s, async (ui, signal) => { ui.status('Die Fortsetzung wird schlüssig geplant …'); s.plan = await aiPlanContinuation(S.settings.ai, s, c, signal); s.plan.chapters.slice(start).forEach((x) => (x.cont = true)); persist(); await writeMissing(s, ui, signal); });
+        s.genres = [...new Set([...s.genres, ...c.genres])]; s.continuations = [...(s.continuations || []), c]; persist();
+        if (s.chapters.length > start) VIEWS.reader(`#ch${start}`); return;
+      }
+      const L = loader('Die Geschichte wächst …', 'neue Wendungen werden eingewoben'); snd('magic');
       try {
-        const start = s.chapters.length; let res;
-        if (s.mode === 'ai' && S.settings.ai.provider !== 'off') res = await aiContinue(S.settings.ai, s, c);
-        else { await pause(800); res = continueStory(s, c); s.ctxSnapshot = res.ctxSnapshot; s.usedKeys = res.usedKeys; }
+        let res;
+        { await pause(800); res = continueStory(s, c); s.ctxSnapshot = res.ctxSnapshot; s.usedKeys = res.usedKeys; }
         const ng = c.genres.find((g) => !s.genres.includes(g)) || c.genres[0];
         res.chapters.forEach((ch) => (ch.cont = true)); s.chapters.push(...res.chapters);
         s.genres = [...new Set([...s.genres, ...c.genres])]; s.continuations = [...(s.continuations || []), c];
                 s.chapters[start].paras[Math.min(1, s.chapters[start].paras.length - 1)].img = { genre: ng, seed: s.seed + 'c' + start, frame: s.design.frame, tone: s.design.tone };
-        persist(); L.close(); snd('done'); renderStory(`#ch${start}`);
+        persist(); L.close(); snd('done'); VIEWS.reader(`#ch${start}`);
       } catch (e) { L.close(); snd('error'); toast(e.message, 5000); }
     };
   });
@@ -339,7 +439,8 @@ function moreSheet() {
   const s = story();
   openSheet(`<h2>Geschichte</h2>
     <div class="sec-title">Länge ändern</div><div class="seg" id="mLen">${Object.entries(LENGTHS).map(([k, l]) => `<button data-k="${k}" class="${s.length === k ? 'on' : ''}">${l.name}</button>`).join('')}</div>
-    <p class="muted" style="font-size:12px">Der Grundteil wird in der neuen Länge neu erzählt. Deine Fortsetzungen bleiben erhalten.</p>
+    <p class="muted" style="font-size:12px">${s.mode === 'ai' ? 'Das Buch wird vom KI-Autor in der neuen Länge komplett neu geschrieben.' : 'Der Grundteil wird in der neuen Länge neu erzählt. Deine Fortsetzungen bleiben erhalten.'}</p>
+    ${s.plan && s.chapters.length < s.plan.chapters.length ? `<button class="list-btn" id="mMiss">${icon('sparkle')} Fehlende Kapitel schreiben (${s.plan.chapters.length - s.chapters.length})</button>` : ''}
     <button class="list-btn" id="mSfx">${icon('sound')} Soundeffekte automatisch vorschlagen</button>
     <button class="list-btn" id="mImg">${icon('image')} Illustration an jeden Kapitelanfang</button>
     <button class="list-btn" id="mClr">${icon('trash')} Alle Effekte & Grafiken entfernen</button>
@@ -347,15 +448,22 @@ function moreSheet() {
     <button class="list-btn" id="mTxt">${icon('share')} Als Text teilen</button>
     <button class="list-btn" id="mDel" style="color:var(--danger)">${icon('trash')} Geschichte löschen</button>`, (sh) => {
     $$('#mLen button', sh).forEach((b) => b.onclick = async () => {
-      const len = b.dataset.k; if (len === s.length) return; closeSheet(); const L = loader('Neu erzählt in „' + LENGTHS[len].name + '“ …');
+      const len = b.dataset.k; if (len === s.length) return; closeSheet();
+      if (s.mode === 'ai' && S.settings.ai.provider !== 'off') {
+        if (!confirm(`Das Buch in „${LENGTHS[len].name}“ komplett neu schreiben? Das dauert einige Minuten.`)) return;
+        const old = s.chapters; s.chapters = [];
+        const ok = await aiRun(s, async (ui, signal) => { ui.status('Neuer Kapitelplan …'); s.plan = await aiPlan(S.settings.ai, { hero: s.hero, idea: s.idea, cast: s.cast, genres: s.genres, style: s.style, length: len, title: s.title, pov: s.pov }, signal); s.length = len; persist(); await writeMissing(s, ui, signal); });
+        if (!s.chapters.length) s.chapters = old; persist(); VIEWS.reader(); return;
+      }
+      const L = loader('Neu erzählt in „' + LENGTHS[len].name + '“ …');
       try {
         const conts = s.chapters.filter((c) => c.cont); let res;
-        if (s.mode === 'ai' && S.settings.ai.provider !== 'off') res = await aiGenerate(S.settings.ai, { hero: s.hero, genres: s.genres.slice(0, 3), style: s.style, length: len, title: s.title, pov: s.pov });
-        else { await pause(600); res = generateStory({ hero: s.hero, genres: s.genres.slice(0, Math.max(1, s.genres.length - (s.continuations?.length ? 1 : 0))), style: s.style, length: len, title: s.title, seed: s.seed }); s.ctxSnapshot = res.ctxSnapshot; s.usedKeys = res.usedKeys; }
+        { await pause(600); res = generateStory({ hero: s.hero, genres: s.genres.slice(0, Math.max(1, s.genres.length - (s.continuations?.length ? 1 : 0))), style: s.style, length: len, title: s.title, seed: s.seed }); s.ctxSnapshot = res.ctxSnapshot; s.usedKeys = res.usedKeys; }
         res.chapters[0].paras[0].img = { genre: s.genres[0], seed: s.seed + 'open', frame: s.design.frame, tone: s.design.tone };
-        s.chapters = [...res.chapters, ...conts]; s.length = len; persist(); L.close(); snd('done'); renderStory();
+        s.chapters = [...res.chapters, ...conts]; s.length = len; persist(); L.close(); snd('done'); VIEWS.reader();
       } catch (e) { L.close(); toast(e.message, 5000); }
     });
+    if ($('#mMiss', sh)) $('#mMiss', sh).onclick = async () => { closeSheet(); const n0 = s.chapters.length; await aiRun(s, (ui, signal) => writeMissing(s, ui, signal)); persist(); VIEWS.reader(`#ch${n0}`); };
     $('#mSfx', sh).onclick = () => { let n = 0; s.chapters.forEach((c) => c.paras.forEach((p) => { const t = p.text.toLowerCase(); p.sfx = p.sfx || []; for (const [k, ws] of Object.entries(SFX_WORDS)) if (p.sfx.length < 2 && !p.sfx.includes(k) && ws.some((w) => t.includes(w))) { p.sfx.push(k); n++; } })); persist(); closeSheet(); renderStory(); snd('magic'); toast(`${n} Soundeffekte passend gesetzt.`); };
     $('#mImg', sh).onclick = () => { s.chapters.forEach((c, i) => { if (!c.paras.some((p) => p.img)) c.paras[0].img = { genre: c.genres?.[0] || s.genres[0], seed: s.seed + 'k' + i, frame: s.design.frame, tone: s.design.tone }; }); persist(); closeSheet(); renderStory(); snd('magic'); };
     $('#mClr', sh).onclick = () => { s.chapters.forEach((c) => c.paras.forEach((p) => { p.sfx = []; p.img = null; })); persist(); closeSheet(); renderStory(); };
@@ -476,10 +584,16 @@ function bookSheet() {
         $('#auF', body).onchange = async (e) => { const file = e.target.files[0]; if (!file) return; const im = new Image(); im.src = URL.createObjectURL(file); await im.decode(); const c = canvas(320, 320); const m = Math.min(im.width, im.height); c.getContext('2d').drawImage(im, (im.width - m) / 2, (im.height - m) / 2, m, m, 0, 0, 320, 320); a.photo = c.toDataURL('image/jpeg', 0.85); $('#auImg', body).src = a.photo; persist(); }; },
       ex: () => { body.innerHTML = `<p class="muted" style="margin-top:0;font-size:13px">Das Buch enthält Cover, Titelei, ${s.summary ? 'Inhaltsangabe, ' : ''}Inhaltsverzeichnis, alle Kapitel mit Grafiken, Autorenseite und Rückseite – gesetzt im Format A5.</p>
         <button class="btn gold block" id="exPdf">${icon('book')} Als PDF-Buch exportieren</button>
+        <button class="btn block" id="exEpub" style="margin-top:10px">${icon('book')} Als E-Book (EPUB) exportieren</button>
+        <button class="btn block" id="exPlay" style="margin-top:10px">${icon('play')} MB-You-Hörbuch (.mbyou.html) – auf jedem Handy abspielbar</button>
+        <p class="muted" style="font-size:12px">Das MB-You-Format öffnet sich in jedem Handy-Browser: Buch mit Umblättern, Vorlesen und Musik. In MB You lässt es sich über „Buch importieren“ wieder bearbeiten.</p>
         <button class="list-btn" id="exCv">${icon('image')} Cover als Bild speichern</button><button class="list-btn" id="exBk">${icon('image')} Rückseite als Bild speichern</button><button class="list-btn" id="exPrev">${icon('book')} Buchseiten-Vorschau</button>`;
         $('#exPdf', body).onclick = async () => { if (!s.summary) s.summary = makeSummary(s); if (!s.blurb) s.blurb = makeBlurb(s); if (!s.author.vita && s.author.name) s.author.vita = makeVita(s.author); persist();
           const L = loader('Buch wird gesetzt …', 'Seiten werden veredelt'); await pause(60); try { const n = await exportPDF(s, s.design, await photoImg(s), (p) => L.set(Math.round(p * 100) + ' %')); L.close(); snd('done'); toast(`PDF mit ${n} Seiten erstellt.`); } catch (e) { L.close(); toast(e.message, 5000); } };
-        $('#exCv', body).onclick = async () => { const c = cover({ title: s.title, subtitle: s.subtitle, author: s.author?.name, genre: s.genres[0], seed: s.seed + (s.cover.reseed || ''), text: s.hero.place + ' ' + s.hero.keywords, bg: s.cover.bg || 'leatherNv', frame: s.cover.frame || 'deco', font: s.cover.font || 'Cinzel', tone: s.design.tone }); await saveFile('Cover_' + s.title.replace(/\W+/g, '_') + '.jpg', c.toDataURL('image/jpeg', 0.92).split(',')[1], 'image/jpeg'); };
+        const prep = () => { if (!s.summary) s.summary = makeSummary(s); if (!s.blurb) s.blurb = makeBlurb(s); if (!s.author.vita && s.author.name) s.author.vita = makeVita(s.author); persist(); };
+        $('#exEpub', body).onclick = async () => { prep(); const L = loader('E-Book wird gebunden …'); await pause(60); try { const u8 = buildEpub(s, await photoImg(s)); await saveFile(fileName(s, 'epub'), b64FromBytes(u8), 'application/epub+zip'); L.close(); snd('done'); toast('EPUB erstellt.'); } catch (e) { L.close(); toast(e.message, 5000); } };
+        $('#exPlay', body).onclick = async () => { prep(); const L = loader('Hörbuch wird gebunden …', 'Seiten werden gesetzt'); await pause(60); try { const html = await buildPlayer(s, await photoImg(s), (p) => L.set(Math.round(p * 100) + ' %')); await saveFile(fileName(s, 'mbyou.html'), b64FromBytes(new TextEncoder().encode(html)), 'text/html'); L.close(); snd('done'); toast('MB-You-Hörbuch erstellt.'); } catch (e) { L.close(); toast(e.message, 5000); console.error(e); } };
+        $('#exCv', body).onclick = async () => { const c = cover({ title: s.title, subtitle: s.subtitle, author: s.author?.name, genre: s.genres[0], seed: s.seed + (s.cover.reseed || ''), text: s.hero.place + ' ' + s.hero.keywords, bg: s.cover.bg || 'leatherNv', frame: s.cover.frame || 'deco', font: s.cover.font || 'Cinzel', tone: s.design.tone }); await saveFile('Cover_' + fileName(s, 'jpg'), c.toDataURL('image/jpeg', 0.92).split(',')[1], 'image/jpeg'); };
         $('#exBk', body).onclick = async () => { const c = backCover({ title: s.title, blurb: s.blurb || makeBlurb(s), author: s.author?.name, vita: s.author?.vita, date: s.author?.date, genre: s.genres[0], seed: s.seed, bg: s.cover.bg || 'leatherNv', font: s.cover.font || 'Cinzel', bodyFont: s.design.font, tone: s.design.tone, photo: await photoImg(s) }); await saveFile('Rueckseite_' + s.title.replace(/\W+/g, '_') + '.jpg', c.toDataURL('image/jpeg', 0.92).split(',')[1], 'image/jpeg'); };
         $('#exPrev', body).onclick = async () => { const L = loader('Vorschau wird gesetzt …'); await pause(50); const pages = renderBook(s, s.design, await photoImg(s)); L.close(); body.innerHTML = `<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"></div>`; pages.forEach((p) => { p.style.width = '100%'; p.style.borderRadius = '4px'; p.style.boxShadow = 'var(--shadow)'; body.firstChild.appendChild(p); }); }; },
     };
