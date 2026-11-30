@@ -3,14 +3,14 @@ import * as AU from './audio.js';
 import { TEXTURES, FRAMES, PALETTES, texture, textureURL, illustration, cover, backCover, drawScene, canvas } from './art.js';
 import { GENRES, STYLES, LENGTHS } from './genres.js';
 import { generateStory, continueStory, makeSummary, makeBlurb, makeVita } from './engine.js';
-import { AI_DEFAULTS, AI_LENGTHS, aiPlan, aiChapter, aiPlanContinuation, aiExtras, aiTest } from './ai.js';
+import { AI_DEFAULTS, PROVIDERS, normalizeAI, listModels, AI_LENGTHS, aiPlan, aiChapter, aiPlanContinuation, aiExtras, aiTest } from './ai.js';
 import { createFlipBook } from './flip.js';
 import { buildEpub } from './epub.js';
 import { buildPlayer, parseImport } from './player.js';
 import * as TTS from './tts.js';
 import { exportPDF, saveFile, renderBook, layoutBook, drawPage, fileName, b64FromBytes } from './book.js';
 
-const VERSION = '1.0.0';
+const VERSION = '1.2.0';
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -29,6 +29,7 @@ const ICONS = {
   sound: '<path d="M11 5L6 9H2v6h4l5 4z"/><path d="M15.5 8.5a5 5 0 010 7M19 5a10 10 0 010 14"/>', share: '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/>',
   sparkle: '<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/>',
   edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z"/>', length: '<path d="M21 10H3M21 6H3M21 14H3M21 18H3"/>', mic: '<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M19 10a7 7 0 01-14 0M12 17v5"/>',
+  save: '<path d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v11a2 2 0 01-2 2z"/><path d="M17 21v-8H7v8M7 3v5h8"/>', folder: '<path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>', moon: '<path d="M21 12.8A9 9 0 1111.2 3a7 7 0 009.8 9.8z"/>',
 };
 const icon = (n) => `<svg viewBox="0 0 24 24">${ICONS[n] || ''}</svg>`;
@@ -43,7 +44,7 @@ const ACCENTS = ['auto', '#9c6d1c', '#b8913a', '#8a1c2b', '#1d3557', '#2e6b4f', 
 const SFX_WORDS = { thunder: ['donner', 'gewitter', 'blitz'], rain: ['regen', 'regnete', 'tropf'], wind: ['wind', 'sturm', 'heulte'], door: ['tür', 'knarr'], knock: ['klopf'], steps: ['schritte', 'schritt'], heart: ['herz', 'herzschlag'], clock: ['uhr', 'tick', 'countdown'], church: ['glocke', 'kirchturm', 'läuteten'], wolf: ['wolf', 'kojote'], owl: ['eule'], birds: ['vögel', 'vogel', 'zwitscher', 'papagei'], waves: ['meer', 'wellen', 'brandung', 'strand', 'hafen'], fire: ['feuer', 'kamin', 'kerze', 'flamme', 'lagerfeuer'], glass: ['glas', 'scherben', 'zerbr'], magic: ['magie', 'zauber', 'runen', 'amulett', 'fee', 'leuchten'], sword: ['schwert', 'klinge'], ghost: ['geist', 'dunkelheit', 'wesen', 'schatten'], gallop: ['pferd', 'ritt', 'galopp', 'herde'], phone: ['telefon', 'handy', 'klingelte', 'anruf'], typewriter: ['schrieb', 'akte', 'brief'], applause: ['applaus', 'applaudier'], boing: ['schwein', 'sprung'], spaceship: ['raumschiff', 'signal', 'station', 'androide'], kiss: ['kuss', 'liebe', 'hand nahm'], splash: ['brunnen', 'wasser', 'platsch'], drone: ['angst', 'kälte', 'stille'] };
 
 const S = { settings: { ...DEF_SETTINGS, ...load('mbyou.settings', {}) }, stories: load('mbyou.stories', []), cur: null, draft: null, stack: [], reading: null, paused: false };
-S.settings.ai = { ...AI_DEFAULTS, ...(S.settings.ai || {}) }; S.settings.tts = { ...DEF_SETTINGS.tts, ...(S.settings.tts || {}) };
+S.settings.ai = normalizeAI(S.settings.ai || {}); S.settings.tts = { ...DEF_SETTINGS.tts, ...(S.settings.tts || {}) };
 const saveSettings = () => save('mbyou.settings', S.settings);
 const saveStories = () => save('mbyou.stories', S.stories);
 const story = () => S.stories.find((x) => x.id === S.cur);
@@ -87,11 +88,11 @@ const VIEWS = {};
 VIEWS.home = () => {
   topbar(`<div class="brand"><div class="mono">MB</div><div><h1>MB You</h1><small>Deine Geschichte</small></div></div>
     <button class="ib" data-act="theme" aria-label="Hell/Dunkel">${icon(document.documentElement.dataset.theme === 'dark' ? 'sun' : 'moon')}</button>
-    <button class="ib" data-act="settings" aria-label="Einstellungen">${icon('settings')}</button><button class="ib" data-act="about" aria-label="Über">${icon('info')}</button>`);
+    <button class="ib" data-act="files" aria-label="Speichern, Export & Import">${icon('folder')}</button><button class="ib" data-act="settings" aria-label="Einstellungen">${icon('settings')}</button><button class="ib" data-act="about" aria-label="Über">${icon('info')}</button>`);
   const lib = S.stories.slice().sort((a, b) => b.updated - a.updated);
   $('#view').innerHTML = `
     <div class="hero" id="heroArt"><h2>Erzähl mir von dir …</h2><p>Ein paar Worte genügen – MB You webt daraus deine ganz persönliche Geschichte, mit Cover, Bildern, Klang und Stimme.</p>
-      <div class="row wrap"><button class="btn gold" data-act="newStory">${icon('sparkle')} Neue Geschichte</button><button class="btn ghost" style="color:#fff;border-color:rgba(255,255,255,.4)" data-act="importBook">Buch importieren</button></div></div>
+      <div class="row wrap"><button class="btn gold" data-act="newStory">${icon('sparkle')} Neue Geschichte</button><button class="btn ghost" style="color:#fff;border-color:rgba(255,255,255,.4)" data-act="files">${icon('folder')} Speichern & Import</button></div></div>
     <div class="sec-title">Deine Bibliothek (${lib.length})</div>
     ${lib.length ? `<div class="lib">${lib.map((s) => `<div class="book" data-open="${s.id}"><div class="cv">${s.cover?.thumb ? `<img src="${s.cover.thumb}" alt="">` : ''}</div><b>${esc(s.title)}</b><small>${s.genres.map((g) => GENRES[g]?.icon || '').join(' ')} · ${new Date(s.updated).toLocaleDateString('de-DE')}</small></div>`).join('')}</div>`
       : `<div class="card center muted">Noch keine Geschichten. Tippe auf <b>Neue Geschichte</b> und lass dich überraschen.</div>`}
@@ -187,7 +188,7 @@ VIEWS.reader = (scrollTo) => {
   topbar(`${backBtn()}<h1>${esc(s.title)}</h1><button class="ib" data-act="viewMode" aria-label="Ansicht wechseln" title="${bookMode ? 'Scroll-Ansicht' : 'Buch-Ansicht (umblättern)'}">${icon(bookMode ? 'length' : 'book')}</button><button class="ib" data-act="more" aria-label="Mehr">${icon('more')}</button>`);
   renderStory(typeof scrollTo === 'string' ? scrollTo : null);
   $('#toolbar').classList.remove('hidden');
-  $('#toolbar').innerHTML = [['read', 'play', 'Vorlesen'], ['music', 'music', 'Musik'], ['cont', 'plus', 'Weiter'], ['design', 'palette', 'Design'], ['bookx', 'book', 'Buch']].map(([a, i, l]) => `<button class="tool" data-act="${a}" id="tb_${a}">${icon(i)}${l}</button>`).join('');
+  $('#toolbar').innerHTML = [['read', 'play', 'Vorlesen'], ['music', 'music', 'Musik'], ['cont', 'plus', 'Weiter'], ['design', 'palette', 'Design'], ['bookx', 'book', 'Buch'], ['save', 'save', 'Speichern']].map(([a, i, l]) => `<button class="tool" data-act="${a}" id="tb_${a}">${icon(i)}${l}</button>`).join('');
   updateReadBtn();
 };
 
@@ -323,7 +324,9 @@ const ACTS = {
   },
   read: () => { if (!S.reading) { if (BK) { const k = BK.keyAt(BK.flip.current) || (Object.keys(BK.L.paraPage).filter((x) => BK.L.paraPage[x] >= BK.flip.current).sort((a, b) => BK.L.paraPage[a] - BK.L.paraPage[b])[0]); const m = k && k.match(/^(h:)?(\d+):?(\d+)?/); if (m) return startReading(+m[2], m[1] ? 0 : +m[3] || 0); } return startReading(0, 0); } if (S.paused) { S.paused = false; startReading(S.pos.ci, S.pos.pi); } else { const pos = S.pos; stopReading(); S.pos = pos; S.paused = true; S.reading = null; updateReadBtnPaused(); } },
   viewMode: () => { S.settings.viewMode = S.settings.viewMode === 'book' ? 'scroll' : 'book'; saveSettings(); stopReading(); snd('page'); VIEWS.reader(); toast(S.settings.viewMode === 'book' ? 'Buch-Ansicht: wischen oder Seitenrand antippen zum Umblättern' : 'Scroll-Ansicht'); },
-  importBook: () => { const i = document.createElement('input'); i.type = 'file'; i.accept = '.html,.htm,.mbyou,.json,text/html,application/json'; i.onchange = async () => { const f = i.files[0]; if (!f) return; try { const st = parseImport(await f.text()); st.id = 's' + Date.now().toString(36); st.updated = Date.now(); makeThumb(st); S.stories.push(st); saveStories(); toast('„' + st.title + '“ importiert.'); snd('done'); VIEWS.home(); } catch (e) { toast(e.message, 5000); } }; i.click(); },
+  importBook: () => { const i = document.createElement('input'); i.type = 'file'; i.accept = '.html,.htm,.mbyou,.json,text/html,application/json'; i.onchange = async () => { const f = i.files[0]; if (!f) return; try { const txt = await f.text(); let list; try { const j = JSON.parse(txt); list = j.type === 'mbyou-library' ? j.stories : null; } catch (e) {} if (!list) list = [parseImport(txt)];
+            list.forEach((st, k) => { st.id = 's' + Date.now().toString(36) + k; st.updated = Date.now(); if (!st.cover?.thumb) makeThumb(st); S.stories.push(st); }); saveStories(); toast(list.length > 1 ? `${list.length} Geschichten importiert.` : '„' + list[0].title + '“ importiert.'); snd('done'); VIEWS[S.view] && VIEWS[S.view](S.arg); } catch (e) { toast(e.message, 5000); } }; i.click(); },
+  save: () => exportSheet(story()), files: () => go('files'),
   music: () => musicSheet(), cont: () => continueSheet(), design: () => designSheet(), bookx: () => bookSheet(), more: () => moreSheet(),
 };
 function updateReadBtnPaused() { const b = $('#tb_read'); b.classList.add('on'); b.innerHTML = `${icon('play')}Weiter`; b.dataset.act = 'resume'; }
@@ -549,7 +552,7 @@ let authorPhoto = null;
 async function photoImg(s) { if (!s.author?.photo) return null; const im = new Image(); im.src = s.author.photo; await im.decode().catch(() => {}); return im; }
 function bookSheet() {
   const s = story(); s.cover = s.cover || {}; const useAI = s.mode === 'ai' && S.settings.ai.provider !== 'off';
-  openSheet(`<h2>Buch gestalten</h2>${tabs([['cv', 'Cover'], ['bk', 'Rückseite'], ['sum', 'Inhaltsangabe'], ['au', 'Autor'], ['ex', 'Export']], 'cv')}<div id="bb"></div>`, (sh) => {
+  openSheet(`<h2>Buch gestalten</h2>${tabs([['cv', 'Cover'], ['bk', 'Rückseite'], ['sum', 'Inhalt'], ['au', 'Autor'], ['ex', '💾 Speichern']], 'cv')}<div id="bb"></div>`, (sh) => {
     const body = $('#bb', sh);
     const views = {
       cv: () => { body.innerHTML = `<canvas class="preview-canvas" id="cvp" width="600" height="900" style="max-width:300px;margin:0 auto"></canvas>
@@ -582,20 +585,7 @@ function bookSheet() {
         $$('[data-a]', body).forEach((i) => i.oninput = () => { a[i.dataset.a] = i.value; persist(); }); $('#auV', body).oninput = (e) => { a.vita = e.target.value; persist(); };
         $('#auGen', body).onclick = async () => { if (useAI) await genExtras(s, true, ['vita']); else a.vita = makeVita(a); persist(); $('#auV', body).value = a.vita; snd('magic'); };
         $('#auF', body).onchange = async (e) => { const file = e.target.files[0]; if (!file) return; const im = new Image(); im.src = URL.createObjectURL(file); await im.decode(); const c = canvas(320, 320); const m = Math.min(im.width, im.height); c.getContext('2d').drawImage(im, (im.width - m) / 2, (im.height - m) / 2, m, m, 0, 0, 320, 320); a.photo = c.toDataURL('image/jpeg', 0.85); $('#auImg', body).src = a.photo; persist(); }; },
-      ex: () => { body.innerHTML = `<p class="muted" style="margin-top:0;font-size:13px">Das Buch enthält Cover, Titelei, ${s.summary ? 'Inhaltsangabe, ' : ''}Inhaltsverzeichnis, alle Kapitel mit Grafiken, Autorenseite und Rückseite – gesetzt im Format A5.</p>
-        <button class="btn gold block" id="exPdf">${icon('book')} Als PDF-Buch exportieren</button>
-        <button class="btn block" id="exEpub" style="margin-top:10px">${icon('book')} Als E-Book (EPUB) exportieren</button>
-        <button class="btn block" id="exPlay" style="margin-top:10px">${icon('play')} MB-You-Hörbuch (.mbyou.html) – auf jedem Handy abspielbar</button>
-        <p class="muted" style="font-size:12px">Das MB-You-Format öffnet sich in jedem Handy-Browser: Buch mit Umblättern, Vorlesen und Musik. In MB You lässt es sich über „Buch importieren“ wieder bearbeiten.</p>
-        <button class="list-btn" id="exCv">${icon('image')} Cover als Bild speichern</button><button class="list-btn" id="exBk">${icon('image')} Rückseite als Bild speichern</button><button class="list-btn" id="exPrev">${icon('book')} Buchseiten-Vorschau</button>`;
-        $('#exPdf', body).onclick = async () => { if (!s.summary) s.summary = makeSummary(s); if (!s.blurb) s.blurb = makeBlurb(s); if (!s.author.vita && s.author.name) s.author.vita = makeVita(s.author); persist();
-          const L = loader('Buch wird gesetzt …', 'Seiten werden veredelt'); await pause(60); try { const n = await exportPDF(s, s.design, await photoImg(s), (p) => L.set(Math.round(p * 100) + ' %')); L.close(); snd('done'); toast(`PDF mit ${n} Seiten erstellt.`); } catch (e) { L.close(); toast(e.message, 5000); } };
-        const prep = () => { if (!s.summary) s.summary = makeSummary(s); if (!s.blurb) s.blurb = makeBlurb(s); if (!s.author.vita && s.author.name) s.author.vita = makeVita(s.author); persist(); };
-        $('#exEpub', body).onclick = async () => { prep(); const L = loader('E-Book wird gebunden …'); await pause(60); try { const u8 = buildEpub(s, await photoImg(s)); await saveFile(fileName(s, 'epub'), b64FromBytes(u8), 'application/epub+zip'); L.close(); snd('done'); toast('EPUB erstellt.'); } catch (e) { L.close(); toast(e.message, 5000); } };
-        $('#exPlay', body).onclick = async () => { prep(); const L = loader('Hörbuch wird gebunden …', 'Seiten werden gesetzt'); await pause(60); try { const html = await buildPlayer(s, await photoImg(s), (p) => L.set(Math.round(p * 100) + ' %')); await saveFile(fileName(s, 'mbyou.html'), b64FromBytes(new TextEncoder().encode(html)), 'text/html'); L.close(); snd('done'); toast('MB-You-Hörbuch erstellt.'); } catch (e) { L.close(); toast(e.message, 5000); console.error(e); } };
-        $('#exCv', body).onclick = async () => { const c = cover({ title: s.title, subtitle: s.subtitle, author: s.author?.name, genre: s.genres[0], seed: s.seed + (s.cover.reseed || ''), text: s.hero.place + ' ' + s.hero.keywords, bg: s.cover.bg || 'leatherNv', frame: s.cover.frame || 'deco', font: s.cover.font || 'Cinzel', tone: s.design.tone }); await saveFile('Cover_' + fileName(s, 'jpg'), c.toDataURL('image/jpeg', 0.92).split(',')[1], 'image/jpeg'); };
-        $('#exBk', body).onclick = async () => { const c = backCover({ title: s.title, blurb: s.blurb || makeBlurb(s), author: s.author?.name, vita: s.author?.vita, date: s.author?.date, genre: s.genres[0], seed: s.seed, bg: s.cover.bg || 'leatherNv', font: s.cover.font || 'Cinzel', bodyFont: s.design.font, tone: s.design.tone, photo: await photoImg(s) }); await saveFile('Rueckseite_' + s.title.replace(/\W+/g, '_') + '.jpg', c.toDataURL('image/jpeg', 0.92).split(',')[1], 'image/jpeg'); };
-        $('#exPrev', body).onclick = async () => { const L = loader('Vorschau wird gesetzt …'); await pause(50); const pages = renderBook(s, s.design, await photoImg(s)); L.close(); body.innerHTML = `<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"></div>`; pages.forEach((p) => { p.style.width = '100%'; p.style.borderRadius = '4px'; p.style.boxShadow = 'var(--shadow)'; body.firstChild.appendChild(p); }); }; },
+      ex: () => { closeSheet(); setTimeout(() => exportSheet(s), 300); },
     };
     bindTabs(sh, (k) => views[k]()); views.cv();
   });
@@ -609,6 +599,66 @@ async function genExtras(s, useAI, what) {
   } catch (e) { toast(e.message, 5000); } finally { L.close(); }
 }
 
+/* ---------- Speichern, Export & Import ---------- */
+const FORMATS = [
+  { id: 'pdf', name: 'PDF-Buch', desc: 'Gesetztes Buch im A5-Format – zum Lesen, Drucken, Versenden', ext: 'pdf', mime: 'application/pdf', icon: 'book' },
+  { id: 'epub', name: 'E-Book (EPUB)', desc: 'Für E-Book-Reader, Google Play Bücher, Apple Books', ext: 'epub', mime: 'application/epub+zip', icon: 'book' },
+  { id: 'mbyou', name: 'MB-You-Hörbuch', desc: 'Läuft in jedem Handy-Browser: Umblättern, Vorlesen, Musik – in MB You wieder importierbar', ext: 'mbyou.html', mime: 'text/html', icon: 'play' },
+  { id: 'txt', name: 'Reiner Text', desc: 'Nur der Text (.txt)', ext: 'txt', mime: 'text/plain', icon: 'edit' },
+  { id: 'cover', name: 'Cover als Bild', desc: 'JPG in hoher Auflösung', ext: 'jpg', mime: 'image/jpeg', icon: 'image' },
+  { id: 'back', name: 'Rückseite als Bild', desc: 'JPG mit Klappentext und Vita', ext: 'jpg', mime: 'image/jpeg', icon: 'image' },
+];
+async function buildExport(s, fmt, L) {
+  if (!s.summary) s.summary = makeSummary(s); if (!s.blurb) s.blurb = makeBlurb(s); if (s.author && !s.author.vita && s.author.name) s.author.vita = makeVita(s.author); persistObj(s);
+  const ph = await photoImg(s); const co = { title: s.title, subtitle: s.subtitle, author: s.author?.name, genre: s.genres[0], seed: s.seed + (s.cover?.reseed || ''), text: s.hero.place + ' ' + s.hero.keywords, bg: s.cover?.bg || 'leatherNv', frame: s.cover?.frame || 'deco', font: s.cover?.font || 'Cinzel', tone: s.design.tone };
+  if (fmt === 'pdf') return (await exportPDF(s, s.design, ph, (p) => L.set(Math.round(p * 100) + ' %'))).base64;
+  if (fmt === 'epub') return b64FromBytes(buildEpub(s, ph));
+  if (fmt === 'mbyou') return b64FromBytes(new TextEncoder().encode(await buildPlayer(s, ph, (p) => L.set(Math.round(p * 100) + ' %'))));
+  if (fmt === 'txt') { const txt = `${s.title}\n${s.author?.name ? 'von ' + s.author.name + '\n' : ''}\n` + s.chapters.map((c, i) => `Kapitel ${i + 1}: ${c.title}\n\n${c.paras.map((p) => p.text).join('\n\n')}`).join('\n\n\n'); return b64FromBytes(new TextEncoder().encode(txt)); }
+  if (fmt === 'cover') return cover(co).toDataURL('image/jpeg', 0.92).split(',')[1];
+  if (fmt === 'back') return backCover({ ...co, seed: s.seed, blurb: s.blurb || '', vita: s.author?.vita, date: s.author?.date, bodyFont: s.design.font, photo: ph }).toDataURL('image/jpeg', 0.92).split(',')[1];
+}
+function persistObj(s) { s.updated = Date.now(); saveStories(); }
+const safeName = (n) => String(n || 'Geschichte').replace(/[\\/:*?"<>|]+/g, '').trim().slice(0, 80) || 'Geschichte';
+// Speichern: Android-Dialog „Speichern unter“ (Ordner + Dateiname wählbar) oder Teilen
+async function saveOut(name, b64, mime, share) {
+  if (TTS.isNative() && !share) { const r = await TTS.saveAs(name, b64, mime); if (!r || r.cancelled) { toast('Speichern abgebrochen.'); return false; } toast('✔ Gespeichert: ' + (r.name || name), 4000); return true; }
+  await saveFile(name, b64, mime); if (!TTS.isNative()) toast('✔ Heruntergeladen: ' + name, 4000); return true;
+}
+function exportSheet(s) {
+  if (!s) return;
+  openSheet(`<h2>Speichern & Exportieren</h2><p class="muted" style="margin-top:-6px;font-size:13px">„${esc(s.title)}“ – wähle Dateiname und Format. ${TTS.isNative() ? 'Danach öffnet sich der Android-Dialog, in dem du den Speicherort (z. B. Downloads oder Dokumente) wählst.' : ''}</p>
+    <label class="f"><span>Dateiname</span><input class="inp" id="xName" value="${esc(safeName(s.title))}"></label>
+    <div class="seg" id="xMode" style="margin-bottom:12px"><button data-k="save" class="on">${icon('save')} Auf Gerät speichern</button><button data-k="share">${icon('share')} Teilen</button></div>
+    ${FORMATS.map((f) => `<button class="list-btn" data-f="${f.id}">${icon(f.icon)}<span class="grow"><b>${f.name}</b> <small class="muted">.${f.ext}</small><br><small class="muted">${f.desc}</small></span></button>`).join('')}`, (sh) => {
+    let mode = 'save'; $$('#xMode button', sh).forEach((b) => b.onclick = () => { mode = b.dataset.k; $$('#xMode button', sh).forEach((x) => x.classList.toggle('on', x === b)); });
+    $$('[data-f]', sh).forEach((b) => b.onclick = async () => {
+      const f = FORMATS.find((x) => x.id === b.dataset.f); let base = safeName($('#xName', sh).value); if (f.id === 'cover') base += '_Cover'; if (f.id === 'back') base += '_Rueckseite';
+      const name = base + '.' + f.ext; const L = loader(f.name + ' wird erstellt …', ''); await pause(60);
+      try { const b64 = await buildExport(s, f.id, L); L.close(); snd('done'); await saveOut(name, b64, f.mime, mode === 'share'); }
+      catch (e) { L.close(); snd('error'); toast(e.message || 'Export fehlgeschlagen', 6000); console.error(e); }
+    });
+  });
+}
+VIEWS.files = () => {
+  topbar(`${backBtn()}<h1>Speichern & Import</h1>`);
+  const lib = S.stories.slice().sort((a, b) => b.updated - a.updated);
+  $('#view').innerHTML = `
+    <div class="sec-title">Importieren</div><div class="card">
+      <button class="btn block" data-act="importBook">${icon('folder')} Datei öffnen & importieren</button>
+      <p class="muted" style="font-size:12.5px;margin:10px 0 0">Unterstützt: MB-You-Hörbücher (.mbyou.html), MB-You-Geschichten (.json) und Bibliotheks-Sicherungen.</p></div>
+    <div class="sec-title">Exportieren & speichern (${lib.length})</div>
+    ${lib.length ? lib.map((s) => `<div class="card row" style="padding:12px"><div style="width:52px;flex:none;aspect-ratio:2/3;border-radius:3px 5px 5px 3px;overflow:hidden;background:#223">${s.cover?.thumb ? `<img src="${s.cover.thumb}" style="width:100%;height:100%;object-fit:cover">` : ''}</div>
+      <div class="grow" style="min-width:0"><b style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(s.title)}</b><small class="muted">${s.chapters.length} Kapitel · ${countWords(s.chapters.map((c) => c.paras.map((p) => p.text).join(' ')).join(' ')).toLocaleString('de-DE')} Wörter</small></div>
+      <button class="btn small" data-exp="${s.id}">${icon('save')} Speichern</button></div>`).join('') : '<div class="card muted center">Noch keine Geschichten.</div>'}
+    <div class="sec-title">Sicherung der ganzen Bibliothek</div><div class="card">
+      <button class="btn ghost block" id="bkAll">${icon('save')} Bibliothek sichern (.json)</button>
+      <p class="muted" style="font-size:12.5px;margin:10px 0 0">Enthält alle Geschichten mit Design, Grafiken und Effekten. Wiederherstellen über „Datei öffnen & importieren“.</p></div>`;
+  $$('[data-exp]').forEach((b) => b.onclick = () => exportSheet(S.stories.find((x) => x.id === b.dataset.exp)));
+  $('#bkAll').onclick = async () => { const d = new Date(); const name = `MB_You_Bibliothek_${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.json`;
+    await saveOut(name, b64FromBytes(new TextEncoder().encode(JSON.stringify({ type: 'mbyou-library', version: VERSION, stories: S.stories }))), 'application/json'); };
+};
+
 /* ---------- Einstellungen ---------- */
 VIEWS.settings = () => {
   const st = S.settings; const ai = st.ai;
@@ -619,7 +669,7 @@ VIEWS.settings = () => {
       ${range('uiV', 'Lautstärke Bedienklänge', 0, 1, 0.01, st.ui, (v) => Math.round(v * 100) + '%')}<button class="btn ghost small" id="jingle">Startmelodie anhören</button></div>
     <div class="sec-title">KI-Autor (optional)</div><div class="card">
       <p class="muted" style="margin-top:0;font-size:13px">Ohne KI arbeitet MB You komplett offline mit dem eingebauten Erzähler. Mit KI entstehen frei formulierte, individuelle Geschichten. Dein Schlüssel bleibt nur auf diesem Gerät.</p>
-      <label class="f"><span>Anbieter</span><select class="inp" id="aiP"><option value="off">Aus – Offline-Erzähler</option><option value="anthropic">Anthropic Claude</option><option value="openai">OpenAI-kompatibel (auch lokal)</option></select></label>
+      <label class="f"><span>KI-Anbieter</span><select class="inp" id="aiP"><option value="off">Aus – Offline-Erzähler</option>${Object.entries(PROVIDERS).map(([k, p]) => `<option value="${k}">${p.name}${k === 'gemini' ? ' (empfohlen)' : ''}</option>`).join('')}</select></label>
       <div id="aiFields"></div></div>
     <div class="sec-title">Vorlesen</div><div class="card"><p class="muted" style="margin-top:0;font-size:13px">MB You nutzt die Sprach-Engines deines Geräts. Zusätzlich installierte Engines wie <b>MB Speaker</b> werden automatisch erkannt und sind im Leser unter <b>Musik › Vorlesestimme</b> auswählbar.</p>
       ${TTS.isNative() ? `<button class="btn ghost small" id="ttsSet">Android-Sprachausgabe öffnen</button>` : ''}</div>
@@ -630,14 +680,19 @@ VIEWS.settings = () => {
   $('#uiS', v).onchange = (e) => { st.uiSound = e.target.checked; saveSettings(); }; bindRange(v, 'uiV', (x) => { st.ui = x; saveSettings(); AU.setVolumes(st); AU.ui('ok'); }, (x) => Math.round(x * 100) + '%');
   $('#jingle', v).onclick = () => AU.playJingle();
   const sel = $('#aiP', v); sel.value = ai.provider;
-  const fields = () => { const f = $('#aiFields', v);
-    if (ai.provider === 'off') { f.innerHTML = ''; return; }
-    f.innerHTML = (ai.provider === 'openai' ? `<label class="f"><span>Basis-URL</span><input class="inp" id="aiU" value="${esc(ai.baseUrl)}"></label>` : '') +
-      `<label class="f"><span>API-Schlüssel</span><input class="inp" id="aiK" type="password" value="${esc(ai.key)}" placeholder="${ai.provider === 'anthropic' ? 'sk-ant-…' : 'optional bei lokalen Servern'}"></label>
-       <label class="f"><span>Modell</span><input class="inp" id="aiM" value="${esc(ai.provider === 'anthropic' ? ai.model : ai.oaModel)}"></label><button class="btn small" id="aiT">Verbindung testen</button>`;
-    $('#aiK', f).oninput = (e) => { ai.key = e.target.value.trim(); saveSettings(); }; $('#aiM', f).oninput = (e) => { ai[ai.provider === 'anthropic' ? 'model' : 'oaModel'] = e.target.value.trim(); saveSettings(); };
+  const fields = () => { const f = $('#aiFields', v); const P = ai.provider;
+    if (P === 'off') { f.innerHTML = ''; return; }
+    const pr = PROVIDERS[P]; const cur = ai.models[P] || pr.models[0] || ''; const list = [...new Set([...(ai.modelLists?.[P] || []), ...pr.models, cur].filter(Boolean))];
+    f.innerHTML = (P === 'custom' ? `<label class="f"><span>Server-Adresse</span><input class="inp" id="aiU" value="${esc(ai.baseUrl)}" placeholder="http://192.168.0.10:1234/v1"></label>` : '') +
+      `<label class="f"><span>API-Schlüssel ${pr.keyUrl ? `<small style="font-weight:400">– erhältlich unter ${pr.keyUrl}</small>` : ''}</span><div class="row"><input class="inp grow" id="aiK" type="password" autocomplete="off" value="${esc(ai.keys[P] || '')}" placeholder="${pr.keyHint}"><button class="btn ghost small" id="aiShow" type="button">👁</button></div></label>
+       <label class="f"><span>Modell</span><div class="row"><select class="inp grow" id="aiM">${list.map((m) => `<option value="${esc(m)}" ${m === cur ? 'selected' : ''}>${esc(m)}</option>`).join('')}<option value="__own">Anderes Modell eingeben …</option></select><button class="btn ghost small" id="aiL" type="button" title="Verfügbare Modelle vom Anbieter laden">↻</button></div></label>
+       <div class="row wrap"><button class="btn small" id="aiT">Verbindung testen</button><span class="muted" style="font-size:12px">Der Schlüssel bleibt nur auf diesem Gerät.</span></div>`;
+    $('#aiK', f).oninput = (e) => { ai.keys[P] = e.target.value.trim(); saveSettings(); };
+    $('#aiShow', f).onclick = () => { const k = $('#aiK', f); k.type = k.type === 'password' ? 'text' : 'password'; };
+    $('#aiM', f).onchange = (e) => { if (e.target.value === '__own') { const m = prompt('Modellname (z. B. gemini-3.8-flash)', cur); if (m) { ai.models[P] = m.trim(); saveSettings(); } fields(); return; } ai.models[P] = e.target.value; saveSettings(); };
+    $('#aiL', f).onclick = async () => { const L = loader('Modelle werden geladen …'); try { const ms = await listModels(ai); ai.modelLists = { ...(ai.modelLists || {}), [P]: ms }; if (!ms.includes(ai.models[P]) && ms.length) ai.models[P] = ms.find((m) => /flash/.test(m)) || ms[0]; saveSettings(); L.close(); toast(`${ms.length} Modelle gefunden.`); fields(); } catch (e) { L.close(); snd('error'); toast(e.message, 6000); } };
     if ($('#aiU', f)) $('#aiU', f).oninput = (e) => { ai.baseUrl = e.target.value.trim(); saveSettings(); };
-    $('#aiT', f).onclick = async () => { const L = loader('Verbinde …'); try { await aiTest(ai); L.close(); snd('ok'); toast('Verbindung erfolgreich ✔'); } catch (e) { L.close(); snd('error'); toast(e.message, 5000); } }; };
+    $('#aiT', f).onclick = async () => { const L = loader('Verbinde mit ' + pr.name + ' …'); try { const t = await aiTest(ai); L.close(); snd('ok'); toast('✔ ' + (ai.models[P] || '') + ': ' + t.trim().slice(0, 60), 4000); } catch (e) { L.close(); snd('error'); toast(e.message, 7000); } }; };
   sel.onchange = () => { ai.provider = sel.value; saveSettings(); fields(); }; fields();
   if ($('#ttsSet', v)) $('#ttsSet', v).onclick = TTS.openTtsSettings;
   $('#wipe', v).onclick = () => { if (confirm('Wirklich alle Geschichten löschen?')) { S.stories = []; saveStories(); toast('Gelöscht.'); VIEWS.settings(); } };

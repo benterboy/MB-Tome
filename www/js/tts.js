@@ -36,3 +36,6 @@ export function openTtsSettings() { if (MB) MB.openSettings().catch(() => {}); }
 export function installVoices() { if (MB) MB.installData().catch(() => {}); }
 
 export function keepAwake(on) { if (MB) MB.keepAwake({ on: !!on }).catch(() => {}); else if (navigator.wakeLock) { if (on) navigator.wakeLock.request('screen').then((l) => (keepAwake._l = l)).catch(() => {}); else keepAwake._l?.release?.(); } }
+
+// Android: „Speichern unter“-Dialog (Ordner & Dateiname frei wählbar). Liefert {name} oder {cancelled}.
+export async function saveAs(name, base64, mime) { if (!MB) return null; return MB.saveAs({ name, data: base64, mime }); }

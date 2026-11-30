@@ -133,8 +133,7 @@ export async function exportPDF(story, design, photo, onProgress) {
   const doc = new jsPDF({ unit: 'mm', format: [148, 210], compress: true });
   for (let i = 0; i < L.pages.length; i++) { if (i) doc.addPage([148, 210]); const c = drawPage(L, i, story, o, photo); doc.addImage(c.toDataURL('image/jpeg', 0.86), 'JPEG', 0, 0, 148, 210); onProgress && onProgress((i + 1) / L.pages.length); await new Promise((r) => setTimeout(r, 0)); }
   doc.setProperties({ title: story.title, author: story.author?.name || '', creator: 'MB You – Deine Geschichte (Bionik-Software, Michael Benter)' });
-  await saveFile(fileName(story, 'pdf'), doc.output('datauristring').split(',')[1], 'application/pdf');
-  return L.pages.length;
+  return { base64: doc.output('datauristring').split(',')[1], pages: L.pages.length };
 }
 export const fileName = (story, ext) => (story.title || 'Geschichte').replace(/[^\wäöüÄÖÜß\- ]+/g, '').trim().replace(/\s+/g, '_').slice(0, 60) + '.' + ext;
 

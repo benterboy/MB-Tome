@@ -162,3 +162,5 @@ textarea.inp{min-height:90px;resize:vertical;line-height:1.5}
 .view.bookview{position:relative;overflow:hidden;padding:0;background:radial-gradient(ellipse at 50% 30%,#3a2716 0%,#1a120b 65%,#0b0805 100%)!important}
 .bookhost{position:absolute;left:10px;right:10px;top:10px;bottom:calc(84px + var(--safe-bottom));border-radius:3px 8px 8px 3px;overflow:hidden;box-shadow:0 24px 50px rgba(0,0,0,.6),-3px 0 0 #2a1d12,-6px 0 0 #d9ccb0,-7px 0 0 #2a1d12}
 .pageinfo{position:absolute;left:0;right:0;bottom:calc(66px + var(--safe-bottom));text-align:center;font-size:11px;color:#cdb880;letter-spacing:.08em;pointer-events:none;opacity:.8}
+.seg button svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;vertical-align:-3px;margin-right:4px}
+.toolbar .tool{min-width:48px;font-size:10px}

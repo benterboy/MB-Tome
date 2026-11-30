@@ -2,37 +2,68 @@
 // mit dem vollständigen Plan und dem wörtlichen Ende des Vorkapitels – für lange, schlüssige, folgerichtige Bücher.
 import { GENRES, STYLES } from './genres.js';
 
-export const AI_DEFAULTS = { provider: 'off', key: '', model: 'claude-sonnet-5-5', baseUrl: 'https://api.openai.com/v1', oaModel: 'gpt-4o-mini' };
+export const PROVIDERS = {
+  gemini: { name: 'Google Gemini', keyHint: 'AIza…', keyUrl: 'aistudio.google.com/apikey', models: ['gemini-3.8-flash', 'gemini-3.7-flash', 'gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-3.1-pro-preview', 'gemini-2.5-pro', 'gemini-2.5-flash'] },
+  anthropic: { name: 'Anthropic Claude', keyHint: 'sk-ant-…', keyUrl: 'console.anthropic.com', models: ['claude-sonnet-5-5', 'claude-opus-5-5', 'claude-haiku-5-5', 'claude-fable-5-2'] },
+  openai: { name: 'OpenAI ChatGPT', keyHint: 'sk-…', keyUrl: 'platform.openai.com/api-keys', models: ['gpt-5', 'gpt-5-mini', 'gpt-4.1', 'gpt-4o'] },
+  custom: { name: 'Eigener Server (OpenAI-kompatibel, z. B. LM Studio, Ollama)', keyHint: 'optional', keyUrl: '', models: [] },
+};
+export const AI_DEFAULTS = { provider: 'off', keys: {}, models: { gemini: 'gemini-3.8-flash', anthropic: 'claude-sonnet-5-5', openai: 'gpt-5-mini', custom: '' }, baseUrl: 'http://192.168.0.10:1234/v1' };
+export function normalizeAI(c = {}) { // ältere Einstellungen übernehmen
+  const n = { ...AI_DEFAULTS, ...c, keys: { ...(c.keys || {}) }, models: { ...AI_DEFAULTS.models, ...(c.models || {}) } };
+  if (c.key && !c.keys) n.keys[c.provider === 'openai' ? (/openai\.com/.test(c.baseUrl || '') ? 'openai' : 'custom') : 'anthropic'] = c.key;
+  if (c.model && !c.models) n.models.anthropic = c.model;
+  if (c.provider === 'openai' && c.baseUrl && !/openai\.com/.test(c.baseUrl)) n.provider = 'custom';
+  delete n.key; delete n.model; delete n.oaModel; return n;
+}
 export const AI_LENGTHS = { short: { chapters: 3, words: 1000 }, medium: { chapters: 5, words: 1800 }, long: { chapters: 8, words: 2800 } };
+const keyOf = (cfg) => (cfg.keys || {})[cfg.provider] || '';
+const modelOf = (cfg) => (cfg.models || {})[cfg.provider] || PROVIDERS[cfg.provider]?.models[0];
+const oaBase = (cfg) => (cfg.provider === 'openai' ? 'https://api.openai.com/v1' : (cfg.baseUrl || '').replace(/\/$/, ''));
+
+export async function listModels(cfg) {
+  const key = keyOf(cfg);
+  if (cfg.provider === 'gemini') { const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', { headers: { 'x-goog-api-key': key } }); if (!r.ok) throw new Error(await errText(r)); const j = await r.json();
+    return (j.models || []).filter((m) => (m.supportedGenerationMethods || []).includes('generateContent') && /gemini/.test(m.name) && !/(tts|image|embedding|live|audio|transcribe|robotics|computer)/i.test(m.name)).map((m) => m.name.replace('models/', '')); }
+  if (cfg.provider === 'anthropic') { const r = await fetch('https://api.anthropic.com/v1/models?limit=100', { headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' } }); if (!r.ok) throw new Error(await errText(r)); return ((await r.json()).data || []).map((m) => m.id); }
+  const r = await fetch(oaBase(cfg) + '/models', { headers: key ? { authorization: 'Bearer ' + key } : {} }); if (!r.ok) throw new Error(await errText(r));
+  return ((await r.json()).data || []).map((m) => m.id).filter((id) => cfg.provider !== 'openai' || /^(gpt|o\d|chatgpt)/.test(id)).sort();
+}
+async function errText(r) { let t = ''; try { const j = await r.json(); t = j.error?.message || JSON.stringify(j).slice(0, 200); } catch (e) { t = r.statusText; } const hint = r.status === 401 || r.status === 403 ? ' – API-Schlüssel prüfen.' : r.status === 404 ? ' – Modell nicht gefunden, bitte anderes Modell wählen.' : r.status === 429 ? ' – Kontingent/Limit erreicht, kurz warten.' : ''; return `KI-Fehler ${r.status}: ${t}${hint}`; }
 
 /* ---------- Transport mit Streaming ---------- */
 async function call(cfg, system, user, maxTokens, onText, signal) {
-  const anth = cfg.provider === 'anthropic';
-  const res = await fetch(anth ? 'https://api.anthropic.com/v1/messages' : cfg.baseUrl.replace(/\/$/, '') + '/chat/completions', {
-    method: 'POST', signal,
-    headers: anth ? { 'content-type': 'application/json', 'x-api-key': cfg.key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' }
-      : { 'content-type': 'application/json', ...(cfg.key ? { authorization: 'Bearer ' + cfg.key } : {}) },
-    body: JSON.stringify(anth ? { model: cfg.model, max_tokens: maxTokens, system, stream: true, messages: [{ role: 'user', content: user }] }
-      : { model: cfg.oaModel, max_tokens: maxTokens, stream: true, messages: [{ role: 'system', content: system }, { role: 'user', content: user }] }),
-  });
-  if (!res.ok) throw new Error(`KI-Fehler ${res.status}: ${(await res.text()).slice(0, 240)}`);
-  if (!res.body || !res.body.getReader) { const t = await res.text(); return parseSSE(t, anth, onText); }
-  const reader = res.body.getReader(); const dec = new TextDecoder(); let buf = '', out = '', stop = null;
-  for (;;) {
-    const { value, done } = await reader.read(); if (done) break;
-    buf += dec.decode(value, { stream: true }); const lines = buf.split('\n'); buf = lines.pop();
-    for (const ln of lines) {
-      if (!ln.startsWith('data:')) continue; const d = ln.slice(5).trim(); if (!d || d === '[DONE]') continue;
-      let j; try { j = JSON.parse(d); } catch (e) { continue; }
-      if (j.type === 'error' || j.error) throw new Error('KI-Fehler: ' + (j.error?.message || 'unbekannt'));
-      const t = anth ? (j.type === 'content_block_delta' ? j.delta?.text : '') : j.choices?.[0]?.delta?.content;
-      if (anth && j.type === 'message_delta') stop = j.delta?.stop_reason;
-      if (t) { out += t; onText && onText(out); }
-    }
+  const key = keyOf(cfg); const model = modelOf(cfg); const P = cfg.provider;
+  if (!P || P === 'off') throw new Error('Kein KI-Anbieter gewählt (Einstellungen › KI-Autor).');
+  if (P !== 'custom' && !key) throw new Error(`Bitte API-Schlüssel für ${PROVIDERS[P].name} eintragen (Einstellungen › KI-Autor).`);
+  let url, headers, body, pick;
+  if (P === 'gemini') {
+    url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`;
+    headers = { 'content-type': 'application/json', 'x-goog-api-key': key };
+    body = { systemInstruction: { parts: [{ text: system }] }, contents: [{ role: 'user', parts: [{ text: user }] }], generationConfig: { maxOutputTokens: Math.min(65536, maxTokens + 8192), temperature: 0.9 } };
+    pick = (j) => { if (j.error) throw new Error('KI-Fehler: ' + j.error.message); const c = j.candidates?.[0]; if (c?.finishReason === 'SAFETY' || j.promptFeedback?.blockReason) throw new Error('Gemini hat den Inhalt aus Sicherheitsgründen blockiert. Bitte Vorgaben anpassen.'); return (c?.content?.parts || []).filter((p) => !p.thought).map((p) => p.text || '').join(''); };
+  } else if (P === 'anthropic') {
+    url = 'https://api.anthropic.com/v1/messages';
+    headers = { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' };
+    body = { model, max_tokens: maxTokens, system, stream: true, messages: [{ role: 'user', content: user }] };
+    pick = (j) => { if (j.type === 'error') throw new Error('KI-Fehler: ' + (j.error?.message || '')); return j.type === 'content_block_delta' ? j.delta?.text || '' : ''; };
+  } else {
+    url = oaBase(cfg) + '/chat/completions';
+    headers = { 'content-type': 'application/json', ...(key ? { authorization: 'Bearer ' + key } : {}) };
+    body = { model, stream: true, messages: [{ role: 'system', content: system }, { role: 'user', content: user }], ...(P === 'openai' ? { max_completion_tokens: maxTokens + 4000 } : { max_tokens: maxTokens }) };
+    pick = (j) => { if (j.error) throw new Error('KI-Fehler: ' + (j.error.message || '')); return j.choices?.[0]?.delta?.content || ''; };
   }
+  let res;
+  try { res = await fetch(url, { method: 'POST', signal, headers, body: JSON.stringify(body) }); }
+  catch (e) { if (signal?.aborted) throw e; throw new Error('Keine Verbindung zum KI-Dienst. Internet prüfen' + (P === 'custom' ? ' und Server-Adresse.' : '.')); }
+  if (!res.ok) throw new Error(await errText(res));
+  const reader = res.body.getReader(); const dec = new TextDecoder(); let buf = '', out = '';
+  const handle = (ln) => { if (!ln.startsWith('data:')) return; const d = ln.slice(5).trim(); if (!d || d === '[DONE]') return; let j; try { j = JSON.parse(d); } catch (e) { return; } const t = pick(j); if (t) { out += t; onText && onText(out); } };
+  for (;;) { const { value, done } = await reader.read(); if (done) break; buf += dec.decode(value, { stream: true }); const lines = buf.split('\n'); buf = lines.pop(); lines.forEach(handle); }
+  if (buf) handle(buf);
+  if (!out.trim()) throw new Error('Die KI hat keinen Text geliefert. Bitte anderes Modell wählen oder später erneut versuchen.');
   return out;
 }
-function parseSSE(t, anth, onText) { let out = ''; t.split('\n').forEach((ln) => { if (!ln.startsWith('data:')) return; try { const j = JSON.parse(ln.slice(5)); out += (anth ? (j.type === 'content_block_delta' ? j.delta?.text : '') : j.choices?.[0]?.delta?.content) || ''; } catch (e) {} }); onText && onText(out); return out; }
 function parseJSON(t) { const a = t.indexOf('{'), b = t.lastIndexOf('}'); if (a < 0) throw new Error('Die KI hat kein gültiges Ergebnis geliefert.'); return JSON.parse(t.slice(a, b + 1)); }
 const words = (t) => (t.match(/\S+/g) || []).length;
 
@@ -114,4 +145,4 @@ export async function aiExtras(cfg, story, author) {
   const user = `Geschichte „${story.title}“:\n${text}\n\nErstelle: 1) eine Inhaltsangabe (Fließtext, 150–250 Wörter), 2) einen Klappentext für die Buchrückseite (60–100 Wörter, spannend, ohne Spoiler), 3) eine Kurzvita für ${author.name || 'die Autorin/den Autor'} aus diesen Angaben: ${JSON.stringify({ ...author, photo: undefined })} (50–80 Wörter, dritte Person), 4) einen kurzen Untertitel.\nAntworte nur mit JSON: {"summary":"…","blurb":"…","vita":"…","subtitle":"…"}`;
   return parseJSON(await call(cfg, SYSTEM, user, 2500));
 }
-export async function aiTest(cfg) { return call(cfg, 'Antworte knapp.', 'Sag nur: OK', 20); }
+export async function aiTest(cfg) { return call(cfg, 'Antworte knapp auf Deutsch.', 'Antworte nur mit: Verbindung steht.', 50); }

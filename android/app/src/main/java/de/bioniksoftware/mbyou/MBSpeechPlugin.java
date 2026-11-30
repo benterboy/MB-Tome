@@ -1,6 +1,14 @@
 package de.bioniksoftware.mbyou;
 
+import android.app.Activity;
 import android.content.Intent;
+import android.database.Cursor;
+import android.net.Uri;
+import android.provider.OpenableColumns;
+import android.util.Base64;
+import androidx.activity.result.ActivityResult;
+import com.getcapacitor.annotation.ActivityCallback;
+import java.io.OutputStream;
 import android.os.Bundle;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
@@ -141,6 +149,35 @@ public class MBSpeechPlugin extends Plugin implements TextToSpeech.OnInitListene
     public void installData(PluginCall call) {
         try { Intent i = new Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA); i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); if (engine != null) i.setPackage(engine); getContext().startActivity(i); call.resolve(); }
         catch (Exception e) { call.reject(e.getMessage()); }
+    }
+
+    /** „Speichern unter“: Android-Dateidialog, Nutzer wählt Ordner und Dateinamen. */
+    @PluginMethod
+    public void saveAs(PluginCall call) {
+        String name = call.getString("name", "MB_You_Datei");
+        String mime = call.getString("mime", "application/octet-stream");
+        if (call.getString("data") == null) { call.reject("Keine Daten"); return; }
+        Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE); i.setType(mime); i.putExtra(Intent.EXTRA_TITLE, name);
+        startActivityForResult(call, i, "saveAsResult");
+    }
+
+    @ActivityCallback
+    private void saveAsResult(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        if (result.getResultCode() != Activity.RESULT_OK || result.getData() == null || result.getData().getData() == null) {
+            JSObject r = new JSObject(); r.put("cancelled", true); call.resolve(r); return;
+        }
+        Uri uri = result.getData().getData();
+        try (OutputStream os = getContext().getContentResolver().openOutputStream(uri, "wt")) {
+            os.write(Base64.decode(call.getString("data"), Base64.DEFAULT));
+            os.flush();
+        } catch (Exception e) { call.reject("Speichern fehlgeschlagen: " + e.getMessage()); return; }
+        String shown = call.getString("name", "");
+        try (Cursor c = getContext().getContentResolver().query(uri, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (c != null && c.moveToFirst()) shown = c.getString(0);
+        } catch (Exception ignored) {}
+        JSObject r = new JSObject(); r.put("uri", uri.toString()); r.put("name", shown); call.resolve(r);
     }
 
     @PluginMethod

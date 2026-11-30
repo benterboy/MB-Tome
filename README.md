@@ -40,7 +40,8 @@ Voraussetzungen: Node 22+, JDK 21, Android SDK 36.
 | Buch | Cover, Rückseite mit Klappentext, Inhaltsangabe, Autor mit Datum, Foto und Kurzvita, PDF-Buch (A5) und Bild-Export |
 | Klang | 28 Soundeffekte auf beliebige Passagen (oder automatisch vorgeschlagen), 6 Begleitmusiken + eigene Musikdatei, getrennte Lautstärken, automatisches Absenken (Ducking) beim Vorlesen |
 | Vorlesen | natives Plugin `MBSpeech`: listet **alle installierten TTS-Engines** (Google, Samsung, **MB Speaker** …), Stimmen, Tempo, Tonhöhe |
-| KI-Autor (optional) | Anthropic Claude oder OpenAI-kompatibler Endpunkt (auch lokal: LM Studio, Ollama). Ohne KI arbeitet die App komplett offline. |
+| KI-Autor (optional) | **Google Gemini** (empfohlen), Anthropic Claude, OpenAI oder eigener Server – Anbieter und Modell per Auswahlliste, Modelle live vom Anbieter ladbar. Ohne KI arbeitet die App offline. |
+| Speichern | Menü „Speichern & Import“ (Ordner-Symbol) und „Speichern“ im Leser: Dateiname frei wählbar, Android-Dialog „Speichern unter“ für den Speicherort; Bibliotheks-Sicherung und Import |
 
 ## Hinweise
 - **MB Speaker**: Jede Android-TTS-Engine, die auf dem Gerät installiert ist, erscheint automatisch unter *Musik › Vorlesestimme › Sprach-Engine*.
