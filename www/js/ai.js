@@ -32,7 +32,7 @@ export async function listModels(cfg) {
 async function errText(r) { let t = ''; try { const j = await r.json(); t = j.error?.message || JSON.stringify(j).slice(0, 200); } catch (e) { t = r.statusText; } const hint = r.status === 401 || r.status === 403 ? ' – API-Schlüssel prüfen.' : r.status === 404 ? ' – Modell nicht gefunden, bitte anderes Modell wählen.' : r.status === 429 ? ' – Kontingent/Limit erreicht, kurz warten.' : ''; return `KI-Fehler ${r.status}: ${t}${hint}`; }
 
 /* ---------- Transport mit Streaming ---------- */
-async function call(cfg, system, user, maxTokens, onText, signal) {
+async function callOnce(cfg, system, user, maxTokens, onText, signal, json) {
   const key = keyOf(cfg); const model = modelOf(cfg); const P = cfg.provider;
   if (!P || P === 'off') throw new Error('Kein KI-Anbieter gewählt (Einstellungen › KI-Autor).');
   if (P !== 'custom' && !key) throw new Error(`Bitte API-Schlüssel für ${PROVIDERS[P].name} eintragen (Einstellungen › KI-Autor).`);
@@ -40,7 +40,7 @@ async function call(cfg, system, user, maxTokens, onText, signal) {
   if (P === 'gemini') {
     url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`;
     headers = { 'content-type': 'application/json', 'x-goog-api-key': key };
-    body = { systemInstruction: { parts: [{ text: system }] }, contents: [{ role: 'user', parts: [{ text: user }] }], generationConfig: { maxOutputTokens: Math.min(65536, maxTokens + 8192), temperature: 0.9 } };
+    body = { systemInstruction: { parts: [{ text: system }] }, contents: [{ role: 'user', parts: [{ text: user }] }], generationConfig: { maxOutputTokens: Math.min(65536, maxTokens + 8192), temperature: json ? 0.7 : 0.9, ...(json ? { responseMimeType: 'application/json' } : {}) } };
     pick = (j) => { if (j.error) throw new Error('KI-Fehler: ' + j.error.message); const c = j.candidates?.[0]; if (c?.finishReason === 'SAFETY' || j.promptFeedback?.blockReason) throw new Error('Gemini hat den Inhalt aus Sicherheitsgründen blockiert. Bitte Vorgaben anpassen.'); return (c?.content?.parts || []).filter((p) => !p.thought).map((p) => p.text || '').join(''); };
   } else if (P === 'anthropic') {
     url = 'https://api.anthropic.com/v1/messages';
@@ -55,16 +55,42 @@ async function call(cfg, system, user, maxTokens, onText, signal) {
   }
   let res;
   try { res = await fetch(url, { method: 'POST', signal, headers, body: JSON.stringify(body) }); }
-  catch (e) { if (signal?.aborted) throw e; throw new Error('Keine Verbindung zum KI-Dienst. Internet prüfen' + (P === 'custom' ? ' und Server-Adresse.' : '.')); }
-  if (!res.ok) throw new Error(await errText(res));
+  catch (e) { if (signal?.aborted) throw e; throw transient(new Error('Keine Verbindung zum KI-Dienst. Internet prüfen' + (P === 'custom' ? ' und Server-Adresse.' : '.'))); }
+  if (!res.ok) { const err = new Error(await errText(res)); if ([408, 409, 425, 429, 500, 502, 503, 504, 529].includes(res.status)) transient(err); throw err; }
   const reader = res.body.getReader(); const dec = new TextDecoder(); let buf = '', out = '';
   const handle = (ln) => { if (!ln.startsWith('data:')) return; const d = ln.slice(5).trim(); if (!d || d === '[DONE]') return; let j; try { j = JSON.parse(d); } catch (e) { return; } const t = pick(j); if (t) { out += t; onText && onText(out); } };
-  for (;;) { const { value, done } = await reader.read(); if (done) break; buf += dec.decode(value, { stream: true }); const lines = buf.split('\n'); buf = lines.pop(); lines.forEach(handle); }
+  try { for (;;) { const { value, done } = await reader.read(); if (done) break; buf += dec.decode(value, { stream: true }); const lines = buf.split('\n'); buf = lines.pop(); lines.forEach(handle); } }
+  catch (e) { if (signal?.aborted) throw e; if (e.message?.startsWith('KI-Fehler') || e.message?.startsWith('Gemini')) throw e; throw transient(new Error('Verbindung während des Schreibens unterbrochen.')); }
   if (buf) handle(buf);
-  if (!out.trim()) throw new Error('Die KI hat keinen Text geliefert. Bitte anderes Modell wählen oder später erneut versuchen.');
+  if (!out.trim()) throw transient(new Error('Die KI hat keinen Text geliefert.'));
   return out;
 }
-function parseJSON(t) { const a = t.indexOf('{'), b = t.lastIndexOf('}'); if (a < 0) throw new Error('Die KI hat kein gültiges Ergebnis geliefert.'); return JSON.parse(t.slice(a, b + 1)); }
+const transient = (e) => { e.transient = true; return e; };
+const FALLBACK = { gemini: ['gemini-3.7-flash', 'gemini-3.5-flash', 'gemini-2.5-flash'], anthropic: ['claude-sonnet-5-5', 'claude-haiku-5-5'], openai: [], custom: [] };
+const WAITS = [5, 10, 20, 30, 45, 60, 90];
+const sleep = (sec, signal, tick) => new Promise((res, rej) => { let left = sec; tick && tick(left); const iv = setInterval(() => { if (signal?.aborted) { clearInterval(iv); rej(new DOMException('Abgebrochen', 'AbortError')); return; } left--; tick && tick(left); if (left <= 0) { clearInterval(iv); res(); } }, 1000); });
+// Robuster Aufruf: automatische Wiederholung bei Überlastung/Netzproblemen, optional Ausweichmodell
+async function call(cfg, system, user, maxTokens, onText, signal, json = false) {
+  const first = modelOf(cfg); const models = [first, ...(cfg.autoFallback === false ? [] : (FALLBACK[cfg.provider] || []).filter((m) => m !== first))];
+  let mi = 0, tries = 0, lastErr;
+  for (let attempt = 0; attempt < 12; attempt++) {
+    const c = { ...cfg, models: { ...cfg.models, [cfg.provider]: models[mi] } };
+    try { const out = await callOnce(c, system, user, maxTokens, onText, signal, json); if (mi > 0) cfg._onStatus && cfg._onStatus(`Weiter mit Ausweichmodell ${models[mi]}`); return out; }
+    catch (e) {
+      if (signal?.aborted || !e.transient) throw e; lastErr = e; tries++;
+      if (tries >= 3 && mi < models.length - 1) { mi++; tries = 0; cfg._onStatus && cfg._onStatus(`${models[mi - 1]} ist ausgelastet – wechsle zu ${models[mi]} …`); continue; }
+      const w = WAITS[Math.min(tries - 1, WAITS.length - 1)];
+      await sleep(w, signal, (left) => cfg._onStatus && cfg._onStatus(`${e.message.replace(/^KI-Fehler \d+: /, '').slice(0, 90)} – neuer Versuch in ${left} s (Versuch ${attempt + 2})`));
+    }
+  }
+  throw lastErr;
+}
+async function callJSON(cfg, system, user, maxTokens, onText, signal) {
+  let err; for (let k = 0; k < 3; k++) { const t = await call(cfg, system, user, maxTokens, onText, signal, true); try { return parseJSON(t); } catch (e) { err = e; cfg._onStatus && cfg._onStatus('Antwort unvollständig – wird neu angefordert …'); } }
+  throw err;
+}
+function parseJSON(t) { t = t.replace(/```(json)?/g, ''); const a = t.indexOf('{'), b = t.lastIndexOf('}'); if (a < 0 || b < a) throw new Error('Die KI hat kein gültiges Ergebnis geliefert.'); const raw = t.slice(a, b + 1);
+  try { return JSON.parse(raw); } catch (e) { return JSON.parse(raw.replace(/,\s*([}\]])/g, '$1').replace(/[\u0000-\u0019]+/g, ' ')); } }
 const words = (t) => (t.match(/\S+/g) || []).length;
 
 /* ---------- Prompts ---------- */
@@ -97,8 +123,10 @@ ${input.title ? 'Titel: ' + input.title : 'Erfinde einen packenden, kurzen Titel
 Erstelle einen lückenlosen Kapitelplan. Für jedes Kapitel beschreibe in 6–10 Sätzen konkret: wo und wann es spielt, welche Figuren auftreten (nur bereits eingeführte oder hier neu eingeführte), was genau geschieht, warum es aus dem vorherigen Kapitel folgt und womit das Kapitel endet.
 Antworte nur mit JSON:
 {"title":"…","subtitle":"…","logline":"1–2 Sätze","setting":"Ort/Zeit","characters":[{"name":"…","role":"…","description":"Aussehen, Wesen, Ziel, Geheimnis"}],"chapters":[{"title":"…","content":"…"}],"ending":"Wie die Geschichte endet"}`;
-  const plan = parseJSON(await call(cfg, SYSTEM, user, 6000, onText, signal));
+  let plan = await callJSON(cfg, SYSTEM, user, 8000, onText, signal);
+  if (!Array.isArray(plan.chapters) || plan.chapters.length < L.chapters) { cfg._onStatus && cfg._onStatus('Kapitelplan unvollständig – wird ergänzt …'); const p2 = await callJSON(cfg, SYSTEM, user + `\n\nWICHTIG: Das Feld "chapters" muss GENAU ${L.chapters} Einträge enthalten.`, 9000, onText, signal); if (Array.isArray(p2.chapters) && p2.chapters.length >= (plan.chapters?.length || 0)) plan = p2; }
   if (!Array.isArray(plan.chapters) || !plan.chapters.length) throw new Error('Kapitelplan unvollständig.');
+  plan.chapters = plan.chapters.slice(0, L.chapters);
   plan.words = L.words; plan.style = input.style; plan.pov = input.pov; plan.genres = input.genres; plan.hero = input.hero; plan.idea = input.idea || '';
   return plan;
 }
@@ -132,7 +160,7 @@ ${opts.text ? '- Was als Nächstes passieren soll: ' + opts.text : ''}
 ${opts.person ? '- Neue Figur (sauber einführen): ' + opts.person : ''}
 ${opts.place ? '- Neuer Ort (Weg dorthin begründen): ' + opts.place : ''}
 Antworte nur mit JSON: {"characters":[{"name":"…","role":"…","description":"…"}],"chapters":[{"title":"…","content":"6–10 Sätze konkreter Ablauf"}],"ending":"…"}`;
-  const j = parseJSON(await call(cfg, SYSTEM, user, 4000, onText, signal));
+  const j = await callJSON(cfg, SYSTEM, user, 5000, onText, signal);
   const np = { ...plan, characters: [...(plan.characters || []), ...(j.characters || [])], chapters: [...plan.chapters.slice(0, story.chapters.length), ...j.chapters.map((c) => ({ ...c, genres: opts.genres, style: opts.style }))], ending: j.ending || plan.ending, words: plan.words || AI_LENGTHS[story.length]?.words || 1800 };
   return np;
 }
@@ -143,6 +171,6 @@ export function pseudoPlan(story) {
 export async function aiExtras(cfg, story, author) {
   const text = story.chapters.map((c) => c.title + ': ' + c.paras.map((p) => p.text).join(' ').slice(0, 2500)).join('\n').slice(0, 24000);
   const user = `Geschichte „${story.title}“:\n${text}\n\nErstelle: 1) eine Inhaltsangabe (Fließtext, 150–250 Wörter), 2) einen Klappentext für die Buchrückseite (60–100 Wörter, spannend, ohne Spoiler), 3) eine Kurzvita für ${author.name || 'die Autorin/den Autor'} aus diesen Angaben: ${JSON.stringify({ ...author, photo: undefined })} (50–80 Wörter, dritte Person), 4) einen kurzen Untertitel.\nAntworte nur mit JSON: {"summary":"…","blurb":"…","vita":"…","subtitle":"…"}`;
-  return parseJSON(await call(cfg, SYSTEM, user, 2500));
+  return callJSON(cfg, SYSTEM, user, 3000);
 }
 export async function aiTest(cfg) { return call(cfg, 'Antworte knapp auf Deutsch.', 'Antworte nur mit: Verbindung steht.', 50); }

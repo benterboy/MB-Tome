@@ -88,13 +88,17 @@ export function drawPage(L, i, story, o, photo, highlight) {
   if (pg.kind === 'back') { x.drawImage(backCover({ ...covOpts, seed: story.seed, blurb: story.blurb || '', vita: story.author?.vita, date: story.author?.date, bodyFont: L.font, photo }), 0, 0); return c; }
   paperBase(x, L, o, seed); x.textBaseline = 'alphabetic';
   const CW = L.W - 2 * L.M;
-  if (pg.kind === 'title') {
-    x.textAlign = 'center'; x.fillStyle = ink; const T = fitText(x, story.title, CW, 3, L.fs * 2.3, L.fs, (z) => `700 ${z}px "${L.head}"`);
-    T.lines.forEach((l, j) => x.fillText(l, L.W / 2, L.H * 0.32 + j * T.size * 1.15)); const yy = L.H * 0.32 + T.lines.length * T.size * 1.15;
-    if (story.subtitle) { const S = fitText(x, story.subtitle, CW, 2, L.fs * 1.15, L.fs * 0.6, (z) => `italic 400 ${z}px "${L.font}"`); S.lines.forEach((l, j) => x.fillText(l, L.W / 2, yy + j * S.size * 1.3)); }
-    ornament(x, L.W / 2, L.H * 0.52, CW * 0.45, accent, k); x.fillStyle = ink;
-    const A = fitText(x, story.author?.name || '', CW, 1, L.fs * 1.25, L.fs * 0.6, (z) => `400 ${z}px "${L.head}"`); x.fillText(A.lines[0] || '', L.W / 2, L.H * 0.6);
-    const F = fitText(x, 'MB YOU · DEINE GESCHICHTE', CW, 1, L.fs * 0.75, L.fs * 0.4, (z) => `400 ${z}px "${L.head}"`); x.fillStyle = accent; x.fillText(F.lines[0], L.W / 2, L.H * 0.9);
+  if (pg.kind === 'title') { // Titelei: Blöcke werden untereinander gesetzt – nichts kann sich überschneiden
+    x.textAlign = 'center'; const T = fitText(x, story.title, CW, 4, L.fs * 2.3, L.fs, (z) => `700 ${z}px "${L.head}"`);
+    const S = story.subtitle ? fitText(x, story.subtitle, CW, 2, L.fs * 1.1, L.fs * 0.6, (z) => `italic 400 ${z}px "${L.font}"`) : { lines: [], size: 0 };
+    const A = fitText(x, story.author?.name || '', CW, 2, L.fs * 1.25, L.fs * 0.6, (z) => `400 ${z}px "${L.head}"`);
+    const gap = L.fs * 1.6; const hT = T.lines.length * T.size * 1.15, hS = S.lines.length * S.size * 1.35, hA = A.lines.length * A.size * 1.3;
+    const total = hT + gap + L.fs * 0.5 + (hS ? gap * 0.7 + hS : 0) + gap * 1.4 + hA; let y = Math.max(L.M * 1.2, (L.H * 0.82 - total) / 2);
+    x.fillStyle = ink; x.textBaseline = 'top'; x.font = `700 ${T.size}px "${L.head}"`; T.lines.forEach((l) => { x.fillText(l, L.W / 2, y); y += T.size * 1.15; });
+    y += gap * 0.6; ornament(x, L.W / 2, y, CW * 0.45, accent, k); y += gap * 0.9;
+    if (hS) { x.fillStyle = ink; x.font = `italic 400 ${S.size}px "${L.font}"`; S.lines.forEach((l) => { x.fillText(l, L.W / 2, y); y += S.size * 1.35; }); y += gap * 0.9; } else y += gap * 0.4;
+    x.fillStyle = ink; x.font = `400 ${A.size}px "${L.head}"`; A.lines.forEach((l) => { x.fillText(l, L.W / 2, y); y += A.size * 1.3; });
+    x.textBaseline = 'alphabetic'; const F = fitText(x, 'MB YOU · DEINE GESCHICHTE', CW, 1, L.fs * 0.75, L.fs * 0.4, (z) => `400 ${z}px "${L.head}"`); x.fillStyle = accent; x.fillText(F.lines[0], L.W / 2, L.H - L.M * 0.8);
     return c;
   }
   if (pg.kind === 'author') {

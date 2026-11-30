@@ -69,7 +69,7 @@ export function createFlipBook(host, { count, getPage, onTurn, onTap, sound, bac
       drawCurl(front, under, P, C); if (t < 1) anim = requestAnimationFrame(step); else { busy = false; done && done(); } };
     anim = requestAnimationFrame(step);
   }
-  function next(ms = 700) { if (busy || cur >= S.count - 1) return false; const C = [W, H]; sound && sound();
+  function next(ms = 700, silent = false) { if (busy || cur >= S.count - 1) return false; const C = [W, H]; if (!silent) sound && sound();
     animate([W * 0.98, H * 0.98], [-W, H], C, getPage(cur), getPage(cur + 1), ms, () => { cur++; drawStatic(cur); onTurn && onTurn(cur); }); return true; }
   function prev(ms = 700) { if (busy || cur <= 0) return false; const C = [W, H]; sound && sound();
     animate([-W, H], [W * 0.999, H * 0.999], C, getPage(cur - 1), getPage(cur), ms, () => { cur--; drawStatic(cur); onTurn && onTurn(cur); }); return true; }

@@ -10,7 +10,7 @@ import { buildPlayer, parseImport } from './player.js';
 import * as TTS from './tts.js';
 import { exportPDF, saveFile, renderBook, layoutBook, drawPage, fileName, b64FromBytes } from './book.js';
 
-const VERSION = '1.2.0';
+const VERSION = '1.3.0';
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -35,7 +35,7 @@ const ICONS = {
 const icon = (n) => `<svg viewBox="0 0 24 24">${ICONS[n] || ''}</svg>`;
 const ORN = '<svg class="orn" viewBox="0 0 160 14"><path d="M2 7H64M96 7H158" stroke="currentColor" stroke-width="1.4"/><rect x="74" y="1" width="12" height="12" transform="rotate(45 80 7)" fill="currentColor"/><circle cx="2" cy="7" r="2" fill="currentColor"/><circle cx="158" cy="7" r="2" fill="currentColor"/></svg>';
 
-const DEF_SETTINGS = { theme: 'system', uiSound: true, ui: 0.6, sfx: 0.8, music: 0.35, duckLevel: 0.3, track: 'gold', autoMusic: true, autoSfx: true, adultOk: false, ai: { ...AI_DEFAULTS }, tts: { engine: null, voice: '', rate: 1, pitch: 1 } };
+const DEF_SETTINGS = { theme: 'system', uiSound: true, ui: 0.6, sfx: 0.8, music: 0.35, duckLevel: 0.3, track: 'gold', autoMusic: true, autoSfx: true, adultOk: false, ai: { ...AI_DEFAULTS }, tts: { engine: null, voice: '', rate: 1, pitch: 1, volume: 1, paraPause: 250, chapterPause: 900, autoFlip: true, flipSound: true } };
 const DEF_DESIGN = { bg: 'parchment', font: 'EB Garamond', headFont: 'Cinzel', textColor: 'auto', accent: 'auto', size: 18, lh: 1.7, frame: 'baroque', tone: 'gold', dropcap: true, pageBg: 'ivory' };
 const BODY_FONTS = ['EB Garamond', 'Cormorant Garamond', 'Lora', 'Merriweather', 'Crimson Pro', 'Libre Baskerville', 'Playfair Display', 'IM Fell English', 'Courier Prime', 'Special Elite', 'Raleway', 'Josefin Sans', 'Montserrat', 'Inter', 'Dancing Script'];
 const HEAD_FONTS = ['Cinzel', 'Cinzel Decorative', 'Playfair Display', 'Abril Fatface', 'Great Vibes', 'Pinyon Script', 'Uncial Antiqua', 'Creepster', 'Bangers', 'Orbitron', 'Special Elite', 'IM Fell English', 'Dancing Script', 'Josefin Sans', 'Montserrat'];
@@ -212,6 +212,21 @@ function persist() { const s = story(); s.updated = Date.now(); saveStories(); }
 
 /* ---------- Buch-Ansicht mit realistischem Umblättern ---------- */
 let BK = null;
+function jumpSheet() {
+  const s = story(); const inBook = !!BK; const L = BK?.L; const total = L ? L.pages.length : 0; const cur = BK ? BK.flip.current + 1 : 1;
+  openSheet(`<h2>Gehe zu …</h2>
+    ${inBook ? `<label class="f"><span>Seite (1–${total})</span><div class="row"><input class="inp" id="jNum" type="number" inputmode="numeric" min="1" max="${total}" value="${cur}" style="max-width:110px"><button class="btn grow" id="jGo">Aufschlagen</button></div></label>
+    <div class="range"><input type="range" id="jRange" min="1" max="${total}" value="${cur}"><output>${cur}</output></div>
+    <div class="row" style="gap:8px;margin-bottom:6px"><button class="btn ghost small grow" data-j="1">Cover</button><button class="btn ghost small grow" data-j="-10">−10</button><button class="btn ghost small grow" data-j="+10">+10</button><button class="btn ghost small grow" data-j="${total}">Ende</button></div>` : ''}
+    <div class="sec-title">Inhaltsverzeichnis</div>
+    ${s.chapters.map((c, i) => `<button class="list-btn" data-ch="${i}"><b style="min-width:28px;color:var(--gold)">${i + 1}</b><span class="grow">${esc(c.title)}</span>${inBook ? `<small class="muted">S. ${L.chapterPage[i] + 1}</small>` : ''}</button>`).join('')}`, (sh) => {
+    const go = (n) => { n = Math.max(1, Math.min(total, n)); closeSheet(); snd('page'); AU.pageFlip(); BK.flip.goTo(n - 1, Math.abs(n - 1 - BK.flip.current) === 1); };
+    if (inBook) { const num = $('#jNum', sh), rg = $('#jRange', sh); rg.oninput = () => { num.value = rg.value; rg.nextElementSibling.textContent = rg.value; }; num.oninput = () => { rg.value = num.value; rg.nextElementSibling.textContent = num.value; };
+      $('#jGo', sh).onclick = () => go(+num.value); num.onkeydown = (e) => { if (e.key === 'Enter') go(+num.value); };
+      $$('[data-j]', sh).forEach((b) => b.onclick = () => { const v = b.dataset.j; go(v.startsWith('+') || v.startsWith('-') ? BK.flip.current + 1 + +v : +v); }); }
+    $$('[data-ch]', sh).forEach((b) => b.onclick = () => { const i = +b.dataset.ch; closeSheet(); if (inBook) { AU.pageFlip(); BK.flip.goTo(L.chapterPage[i], false); } else $(`#ch${i}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+  });
+}
 function destroyBook() { if (BK) { BK.flip.destroy(); BK = null; } }
 function renderBookMode(targetKey) {
   const s = story(); const v = $('#view'); const keepKey = targetKey || (BK ? BK.keyAt(BK.flip.current) : null); destroyBook();
@@ -228,18 +243,13 @@ function renderBookMode(targetKey) {
   BK = { flip, hl: null, get L() { return L; },
     pagesOf: (key) => [...new Set((L.segs[key] || []).map((x) => x.page).concat(L.paraPage[key] ?? []))],
     keyAt: (i) => Object.keys(L.paraPage).find((k) => L.paraPage[k] === i) || null,
-    setHL: (key) => { const old = BK.hl; BK.hl = key; [...(old ? BK.pagesOf(old) : []), ...(key ? BK.pagesOf(key) : [])].forEach((pg) => [...cache.keys()].filter((k) => k.startsWith(pg + '|')).forEach((k) => cache.delete(k))); flip.redraw(); },
+    setHL: (key) => { if (flip.isBusy()) { setTimeout(() => BK && BK.setHL(key), 120); return; } const old = BK.hl; BK.hl = key; [...(old ? BK.pagesOf(old) : []), ...(key ? BK.pagesOf(key) : [])].forEach((pg) => [...cache.keys()].filter((k) => k.startsWith(pg + '|')).forEach((k) => cache.delete(k))); flip.redraw(); },
     rebuild: () => { const key = BK.keyAt(flip.current); ({ o, L } = build()); cache.clear(); flip.count = L.pages.length; flip.current = Math.min(L.pages.length - 1, key && L.paraPage[key] !== undefined ? L.paraPage[key] : flip.current); flip.redraw(); pageInfo(flip.current); } };
   flip.onResize = () => BK && BK.rebuild();
-  const info = document.createElement('div'); info.className = 'pageinfo'; v.appendChild(info);
-  const pageInfo = (i) => { const pg = L.pages[i]; info.textContent = pg.kind === 'cover' ? 'Cover' : pg.kind === 'back' ? 'Rückseite' : `Seite ${i + 1} / ${L.pages.length}`; };
+  const info = document.createElement('button'); info.className = 'pageinfo'; info.onclick = () => jumpSheet(); v.appendChild(info);
+  const pageInfo = (i) => { const pg = L.pages[i]; info.textContent = (pg.kind === 'cover' ? 'Cover' : pg.kind === 'back' ? 'Rückseite' : `Seite ${i + 1} / ${L.pages.length}`) + '  ▾'; };
   if (keepKey && L.paraPage[keepKey] !== undefined) flip.goTo(L.paraPage[keepKey], false);
   pageInfo(flip.current);
-}
-async function bookGoTo(page, token) {
-  if (!BK) return; const f = BK.flip;
-  if (page < f.current || page - f.current > 2) { f.goTo(page, false); return; }
-  while (BK && f.current < page && S.reading === token) { if (f.isBusy()) { await pause(80); continue; } f.next(650); await pause(720); }
 }
 
 function passageSheet(ci, pi) {
@@ -283,31 +293,54 @@ function passageSheet(ci, pi) {
 
 /* ---------- Vorlesen ---------- */
 function updateReadBtn() { const b = $('#tb_read'); if (!b) return; const on = !!S.reading; b.classList.toggle('on', on); b.innerHTML = `${icon(on ? (S.paused ? 'play' : 'pause') : 'play')}${on ? (S.paused ? 'Weiter' : 'Pause') : 'Vorlesen'}`; }
-async function startReading(ci = 0, pi = 0) {
+const RD = { timers: new Set(), cps: 14 };
+function startReading(ci = 0, pi = 0) {
   stopReading(); const s = story(); const token = {}; S.reading = token; S.paused = false; S.pos = { ci, pi }; updateReadBtn();
   AU.initAudio(); if (S.settings.autoMusic && !AU.musicPlaying()) AU.playMusic(GENRES[s.genres[0]]?.music || S.settings.track);
-  AU.duckMusic(true); const T = S.settings.tts;
-  try {
-    for (let c = ci; c < s.chapters.length; c++) {
-      if (pi === 0 || c > ci) { if (BK) await bookGoTo(BK.L.paraPage[`h:${c}`], token); else $(`#ch${c}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); if (S.reading !== token) return; await TTS.speak(`Kapitel ${c + 1}. ${s.chapters[c].title}.`, T); await pause(400); }
-      const paras = s.chapters[c].paras;
-      for (let p = c === ci ? pi : 0; p < paras.length; p++) {
-        if (S.reading !== token) return; S.pos = { ci: c, pi: p }; const key = `${c}:${p}`;
-        if (S.settings.autoSfx) (paras[p].sfx || []).forEach((k, i) => setTimeout(() => AU.playSfx(k), i * 700));
-        if (BK) {
-          const segs = BK.L.segs[key] || [{ page: BK.L.paraPage[key], text: paras[p].text }];
-          for (const sg of segs) { if (S.reading !== token) return; await bookGoTo(sg.page, token); if (!BK || S.reading !== token) return; BK.setHL(key); await TTS.speak(sg.text, T); }
-        } else {
-          const el = $(`.p[data-ci="${c}"][data-pi="${p}"]`); $$('.p.reading').forEach((x) => x.classList.remove('reading')); el?.classList.add('reading'); el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-          await TTS.speak(paras[p].text, T);
-        }
-        if (S.reading !== token) return; await pause(250);
-      }
+  AU.duckMusic(true); TTS.keepAwake(true); const T = { ...DEF_SETTINGS.tts, ...S.settings.tts };
+  // Ablaufliste: Kapitelüberschrift, Pausen, Absätze – wird lückenlos in die Sprachwarteschlange gespeist
+  const items = [];
+  for (let c = ci; c < s.chapters.length; c++) {
+    if (pi === 0 || c > ci) { items.push({ kind: 'h', ci: c, text: `Kapitel ${c + 1}. ${s.chapters[c].title}.` }); if (T.chapterPause > 0) items.push({ kind: 'pause', ms: T.chapterPause }); }
+    for (let p = c === ci ? pi : 0; p < s.chapters[c].paras.length; p++) { items.push({ kind: 'p', ci: c, pi: p, text: s.chapters[c].paras[p].text }); if (T.paraPause > 0) items.push({ kind: 'pause', ms: T.paraPause }); }
+  }
+  let next = 0, done = 0; const AHEAD = 3;
+  const live = () => S.reading === token;
+  const onStart = (it) => {
+    if (!live()) return; it.t0 = performance.now();
+    if (it.kind === 'h') { if (BK) { if (T.autoFlip) goPage(BK.L.paraPage[`h:${it.ci}`], T); } else $(`#ch${it.ci}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+    if (it.kind !== 'p') return;
+    S.pos = { ci: it.ci, pi: it.pi }; const key = `${it.ci}:${it.pi}`; const para = s.chapters[it.ci].paras[it.pi];
+    if (S.settings.autoSfx) (para.sfx || []).forEach((k, n) => setTimeout(() => live() && AU.playSfx(k), n * 700));
+    if (BK) {
+      const segs = BK.L.segs[key] || [{ page: BK.L.paraPage[key], text: para.text }]; let off = 0; it.segs = segs.map((g) => { const o = off; off += TTS.speakable(g.text).length + 1; return { page: g.page, off: o }; });
+      if (T.autoFlip) goPage(it.segs[0].page, T); BK.setHL(key);
+      // Falls die Engine keine Positionsmeldungen liefert: Seitenwechsel nach geschätzter Sprechzeit
+      it.segs.slice(1).forEach((g) => { const tm = setTimeout(() => { RD.timers.delete(tm); if (live() && !it.gotRange && T.autoFlip) goPage(g.page, T); }, (g.off / (RD.cps * T.rate)) * 1000); RD.timers.add(tm); });
+    } else { const el = $(`.p[data-ci="${it.ci}"][data-pi="${it.pi}"]`); $$('.p.reading').forEach((x) => x.classList.remove('reading')); el?.classList.add('reading'); el?.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+  };
+  const onRange = (it, pos) => { if (!live() || !BK || !it.segs || !T.autoFlip) return; it.gotRange = true; let pg = it.segs[0].page; for (const g of it.segs) if (pos >= g.off - 2) pg = g.page; goPage(pg, T); };
+  const finish = (ended) => { if (!live()) return; S.reading = null; RD.timers.forEach(clearTimeout); RD.timers.clear(); AU.duckMusic(false); TTS.keepAwake(false); $$('.p.reading').forEach((x) => x.classList.remove('reading')); if (BK) BK.setHL(null); updateReadBtn(); if (ended) { toast('Ende der Geschichte. ✨'); snd('done'); } };
+  const feed = () => {
+    while (live() && next < items.length && next - done < AHEAD) {
+      const idx = next++; const it = items[idx];
+      const h = { onStart: () => onStart(it), onRange: (a) => onRange(it, a), onDone: (type) => {
+        if (type === 'stop' || !live()) return; done = Math.max(done, idx + 1);
+        if (it.kind === 'p' && it.t0) { const sec = (performance.now() - it.t0) / 1000; if (sec > 2) RD.cps = RD.cps * 0.6 + (TTS.speakable(it.text).length / sec / T.rate) * 0.4; }
+        if (done >= items.length) finish(true); else feed(); } };
+      if (it.kind === 'pause') TTS.enqueueSilence(it.ms, h); else TTS.enqueue(it.text, T, h, idx === 0);
     }
-    toast('Ende der Geschichte. ✨'); snd('done');
-  } finally { if (S.reading === token) { S.reading = null; AU.duckMusic(false); $$('.p.reading').forEach((x) => x.classList.remove('reading')); if (BK) BK.setHL(null); updateReadBtn(); } }
+  };
+  if (!items.length) return finish(true); feed();
 }
-function stopReading() { if (!S.reading) return; S.reading = null; S.paused = false; TTS.stopSpeak(); AU.duckMusic(false); $$('.p.reading').forEach((x) => x.classList.remove('reading')); if (BK) BK.setHL(null); updateReadBtn(); }
+// Nicht blockierendes Umblättern (Sprache läuft dabei weiter)
+function goPage(page, T) {
+  if (!BK || page === undefined || page === null) return; const f = BK.flip;
+  if (page === f.current) return;
+  if (f.isBusy()) { const tm = setTimeout(() => { RD.timers.delete(tm); goPage(page, T); }, 120); RD.timers.add(tm); return; }
+  if (page === f.current + 1) f.next(T?.flipMs || 620, T?.flipSound === false); else f.goTo(page, false);
+}
+function stopReading() { if (!S.reading) return; S.reading = null; S.paused = false; RD.timers.forEach(clearTimeout); RD.timers.clear(); TTS.keepAwake(false); TTS.stopSpeak(); AU.duckMusic(false); $$('.p.reading').forEach((x) => x.classList.remove('reading')); if (BK) BK.setHL(null); updateReadBtn(); }
 
 /* ---------- Aktionen ---------- */
 const ACTS = {
@@ -356,17 +389,17 @@ function progressUI(title) {
   const d = document.createElement('div'); d.className = 'loader';
   d.innerHTML = `<div style="max-width:330px;padding:24px"><div class="quill"></div><div id="pgT" style="font-size:17px">${esc(title)}</div><p id="pgS" style="min-height:2.6em"></p>
     <div style="height:6px;background:rgba(255,255,255,.12);border-radius:3px;margin:10px 0"><i id="pgB" style="display:block;height:100%;width:2%;background:linear-gradient(90deg,#e0c27a,#b8913a);border-radius:3px;transition:width .4s"></i></div>
-    <p id="pgW" style="font-size:12px;font-variant-numeric:tabular-nums"></p><p style="font-size:11px;opacity:.65">Bitte die App geöffnet lassen. Fertige Kapitel werden laufend gespeichert.</p>
+    <p id="pgW" style="font-size:12px;font-variant-numeric:tabular-nums"></p><p id="pgN" style="font-size:12px;color:#ffcf8a;min-height:1.2em"></p><p style="font-size:11px;opacity:.65">Bitte die App geöffnet lassen. Fertige Kapitel werden laufend gespeichert.</p>
     <button class="btn ghost small" id="pgX" style="color:#f3dfa6;border-color:rgba(243,223,166,.4);margin-top:8px">Abbrechen</button></div>`;
   document.body.appendChild(d);
-  return { title: (t) => ($('#pgT', d).textContent = t), status: (t) => ($('#pgS', d).textContent = t), bar: (f) => ($('#pgB', d).style.width = Math.max(2, f * 100) + '%'), words: (t) => ($('#pgW', d).textContent = t), onCancel: (fn) => ($('#pgX', d).onclick = fn), close: () => d.remove() };
+  return { title: (t) => ($('#pgT', d).textContent = t), status: (t) => ($('#pgS', d).textContent = t), bar: (f) => ($('#pgB', d).style.width = Math.max(2, f * 100) + '%'), words: (t) => ($('#pgW', d).textContent = t), note: (t) => { $('#pgN', d).textContent = t || ''; }, onCancel: (fn) => ($('#pgX', d).onclick = fn), close: () => d.remove() };
 }
 async function writeMissing(s, ui, signal) {
-  const cfg = S.settings.ai; const total = s.plan.chapters.length;
+  const cfg = { ...S.settings.ai, _onStatus: (t) => ui.note(t) }; const total = s.plan.chapters.length;
   for (let i = s.chapters.length; i < total; i++) {
     ui.title('Der KI-Autor schreibt …'); ui.status(`Kapitel ${i + 1} von ${total}: „${s.plan.chapters[i].title}“`); ui.bar(i / total);
     const prev = s.chapters[i - 1] ? s.chapters[i - 1].paras.map((p) => p.text).join('\n\n') : '';
-    const ch = await aiChapter(cfg, s.plan, i, prev, signal, (t) => ui.words(`${countWords(t).toLocaleString('de-DE')} von ca. ${s.plan.words.toLocaleString('de-DE')} Wörtern`));
+    const ch = await aiChapter(cfg, s.plan, i, prev, signal, (t) => ui.note('') || ui.words(`${countWords(t).toLocaleString('de-DE')} von ca. ${s.plan.words.toLocaleString('de-DE')} Wörtern`));
     const g = ch.genres?.[0] || s.genres[0];
     ch.paras[0].img = { genre: GENRES[g] ? g : s.genres[0], seed: s.seed + 'k' + i, frame: s.design.frame || GENRES[s.genres[0]].frame, tone: s.design.tone || 'gold' };
     if (s.plan.chapters[i].cont) ch.cont = true;
@@ -377,19 +410,38 @@ async function writeMissing(s, ui, signal) {
 async function aiRun(s, fn) {
   const ac = new AbortController(); const ui = progressUI('Der KI-Autor plant …'); ui.onCancel(() => ac.abort()); TTS.keepAwake(true); snd('magic');
   try { await fn(ui, ac.signal); snd('done'); return true; }
-  catch (e) { console.error(e); snd('error'); toast(ac.signal.aborted ? 'Abgebrochen – bereits geschriebene Kapitel sind gespeichert.' : (e.message || 'Fehler beim Schreiben') + (s.chapters.length ? ' – Fortsetzen über ⋯ › „Fehlende Kapitel schreiben“.' : ''), 7000); return false; }
+  catch (e) {
+    console.error(e); ui.close(); TTS.keepAwake(false); snd('error');
+    if (ac.signal.aborted) { toast('Abgebrochen – bereits geschriebene Kapitel sind gespeichert. Weiter über ⋯ › „Fehlende Kapitel schreiben“.', 6000); return false; }
+    const missing = s.plan ? s.plan.chapters.length - s.chapters.length : 0;
+    const again = await askRetry(e.message || 'Fehler beim Schreiben', missing, s.plan?.chapters.length || 0);
+    if (again) return aiRun(s, missing && s.plan ? (ui2, sig) => writeMissing(s, ui2, sig) : fn);
+    return false;
+  }
   finally { TTS.keepAwake(false); ui.close(); }
+}
+function askRetry(msg, missing, total) {
+  return new Promise((res) => {
+    let answered = false; const done = (v) => { if (answered) return; answered = true; closeSheet(); res(v); };
+    openSheet(`<h2>Schreiben unterbrochen</h2><div class="age-gate" style="border-color:var(--gold);background:rgba(201,166,84,.08)">${esc(msg)}</div>
+      ${missing ? `<p style="font-size:14px">Fertig: <b>${total - missing} von ${total}</b> Kapiteln – alles Geschriebene ist gespeichert. Es fehlen noch ${missing}.</p>` : ''}
+      <p class="muted" style="font-size:12.5px">Meist ist der KI-Dienst nur kurz überlastet. „Weiterschreiben“ macht genau dort weiter, wo es aufgehört hat. Alternativ in den Einstellungen ein anderes Modell wählen.</p>
+      <div class="row" style="margin-top:12px"><button class="btn ghost grow" id="rLater">Später</button><button class="btn gold grow" id="rAgain">${icon('sparkle')} Weiterschreiben</button></div>`, (sh) => {
+      $('#rAgain', sh).onclick = () => done(true); $('#rLater', sh).onclick = () => done(false);
+    });
+    const sc = $('#scrim'); const once = () => { sc.removeEventListener('click', once); done(false); }; sc.addEventListener('click', once);
+  });
 }
 async function aiCreate(d, seed) {
   const s = newStoryObj(d, seed, 'ai');
   await aiRun(s, async (ui, signal) => {
     ui.status('Figuren, Schauplätze und ein lückenloser Kapitelplan entstehen …');
-    const plan = await aiPlan(S.settings.ai, { hero: d.hero, idea: d.idea, cast: d.cast, genres: d.genres, style: d.style, length: d.length, title: d.title, pov: d.pov }, signal, (t) => ui.words(`Plan: ${countWords(t)} Wörter`));
+    const plan = await aiPlan({ ...S.settings.ai, _onStatus: (t) => ui.note(t) }, { hero: d.hero, idea: d.idea, cast: d.cast, genres: d.genres, style: d.style, length: d.length, title: d.title, pov: d.pov }, signal, (t) => ui.words(`Plan: ${countWords(t)} Wörter`));
     s.plan = plan; s.title = d.title || plan.title || s.title; s.subtitle = plan.subtitle || '';
     S.stories.push(s); S.cur = s.id; saveStories();
     await writeMissing(s, ui, signal);
   });
-  if (s.chapters.length) { makeThumb(s); saveStories(); S.cur = s.id; S.stack = [['home']]; go('reader', null, false); }
+  if (s.chapters.length) { makeThumb(s); saveStories(); S.cur = s.id; S.stack = [['home']]; go('reader', null, false); if (s.plan && s.chapters.length < s.plan.chapters.length) toast(`${s.chapters.length} von ${s.plan.chapters.length} Kapiteln fertig – Rest über ⋯ › „Fehlende Kapitel schreiben“.`, 6000); }
   else S.stories = S.stories.filter((x) => x !== s), saveStories();
 }
 function suggestDesign(g) {
@@ -419,7 +471,7 @@ function continueSheet() {
       Object.assign(c, { text: $('#cText', sh).value, person: $('#cPerson', sh).value, place: $('#cPlace', sh).value, style: $('#cStyle', sh).value });
       closeSheet(); const start = s.chapters.length;
       if (s.mode === 'ai' && S.settings.ai.provider !== 'off') {
-        const ok = await aiRun(s, async (ui, signal) => { ui.status('Die Fortsetzung wird schlüssig geplant …'); s.plan = await aiPlanContinuation(S.settings.ai, s, c, signal); s.plan.chapters.slice(start).forEach((x) => (x.cont = true)); persist(); await writeMissing(s, ui, signal); });
+        const ok = await aiRun(s, async (ui, signal) => { ui.status('Die Fortsetzung wird schlüssig geplant …'); s.plan = await aiPlanContinuation({ ...S.settings.ai, _onStatus: (t) => ui.note(t) }, s, c, signal); s.plan.chapters.slice(start).forEach((x) => (x.cont = true)); persist(); await writeMissing(s, ui, signal); });
         s.genres = [...new Set([...s.genres, ...c.genres])]; s.continuations = [...(s.continuations || []), c]; persist();
         if (s.chapters.length > start) VIEWS.reader(`#ch${start}`); return;
       }
@@ -444,6 +496,7 @@ function moreSheet() {
     <div class="sec-title">Länge ändern</div><div class="seg" id="mLen">${Object.entries(LENGTHS).map(([k, l]) => `<button data-k="${k}" class="${s.length === k ? 'on' : ''}">${l.name}</button>`).join('')}</div>
     <p class="muted" style="font-size:12px">${s.mode === 'ai' ? 'Das Buch wird vom KI-Autor in der neuen Länge komplett neu geschrieben.' : 'Der Grundteil wird in der neuen Länge neu erzählt. Deine Fortsetzungen bleiben erhalten.'}</p>
     ${s.plan && s.chapters.length < s.plan.chapters.length ? `<button class="list-btn" id="mMiss">${icon('sparkle')} Fehlende Kapitel schreiben (${s.plan.chapters.length - s.chapters.length})</button>` : ''}
+    <button class="list-btn" id="mJump">${icon('book')} Inhaltsverzeichnis / zu Seite springen</button>
     <button class="list-btn" id="mSfx">${icon('sound')} Soundeffekte automatisch vorschlagen</button>
     <button class="list-btn" id="mImg">${icon('image')} Illustration an jeden Kapitelanfang</button>
     <button class="list-btn" id="mClr">${icon('trash')} Alle Effekte & Grafiken entfernen</button>
@@ -455,7 +508,7 @@ function moreSheet() {
       if (s.mode === 'ai' && S.settings.ai.provider !== 'off') {
         if (!confirm(`Das Buch in „${LENGTHS[len].name}“ komplett neu schreiben? Das dauert einige Minuten.`)) return;
         const old = s.chapters; s.chapters = [];
-        const ok = await aiRun(s, async (ui, signal) => { ui.status('Neuer Kapitelplan …'); s.plan = await aiPlan(S.settings.ai, { hero: s.hero, idea: s.idea, cast: s.cast, genres: s.genres, style: s.style, length: len, title: s.title, pov: s.pov }, signal); s.length = len; persist(); await writeMissing(s, ui, signal); });
+        const ok = await aiRun(s, async (ui, signal) => { ui.status('Neuer Kapitelplan …'); s.plan = await aiPlan({ ...S.settings.ai, _onStatus: (t) => ui.note(t) }, { hero: s.hero, idea: s.idea, cast: s.cast, genres: s.genres, style: s.style, length: len, title: s.title, pov: s.pov }, signal); s.length = len; persist(); await writeMissing(s, ui, signal); });
         if (!s.chapters.length) s.chapters = old; persist(); VIEWS.reader(); return;
       }
       const L = loader('Neu erzählt in „' + LENGTHS[len].name + '“ …');
@@ -467,6 +520,7 @@ function moreSheet() {
       } catch (e) { L.close(); toast(e.message, 5000); }
     });
     if ($('#mMiss', sh)) $('#mMiss', sh).onclick = async () => { closeSheet(); const n0 = s.chapters.length; await aiRun(s, (ui, signal) => writeMissing(s, ui, signal)); persist(); VIEWS.reader(`#ch${n0}`); };
+    $('#mJump', sh).onclick = () => { closeSheet(); setTimeout(jumpSheet, 300); };
     $('#mSfx', sh).onclick = () => { let n = 0; s.chapters.forEach((c) => c.paras.forEach((p) => { const t = p.text.toLowerCase(); p.sfx = p.sfx || []; for (const [k, ws] of Object.entries(SFX_WORDS)) if (p.sfx.length < 2 && !p.sfx.includes(k) && ws.some((w) => t.includes(w))) { p.sfx.push(k); n++; } })); persist(); closeSheet(); renderStory(); snd('magic'); toast(`${n} Soundeffekte passend gesetzt.`); };
     $('#mImg', sh).onclick = () => { s.chapters.forEach((c, i) => { if (!c.paras.some((p) => p.img)) c.paras[0].img = { genre: c.genres?.[0] || s.genres[0], seed: s.seed + 'k' + i, frame: s.design.frame, tone: s.design.tone }; }); persist(); closeSheet(); renderStory(); snd('magic'); };
     $('#mClr', sh).onclick = () => { s.chapters.forEach((c) => c.paras.forEach((p) => { p.sfx = []; p.img = null; })); persist(); closeSheet(); renderStory(); };
@@ -500,17 +554,27 @@ async function musicSheet() {
     };
     const showV = async () => {
       body.innerHTML = '<p class="muted">Lade Sprach-Engines …</p>';
-      const { engines, current } = await TTS.getEngines(); const voices = await TTS.getVoices(); const T = st.tts;
+      const { engines, current } = await TTS.getEngines(); const voices = await TTS.getVoices(); const T = (st.tts = { ...DEF_SETTINGS.tts, ...st.tts });
+      const ql = (q) => (q >= 400 ? '★★★' : q >= 300 ? '★★' : '★');
       body.innerHTML = `<label class="f"><span>Sprach-Engine</span><select class="inp" id="eng">${engines.map((e) => `<option value="${e.name}" ${(T.engine || current) === e.name ? 'selected' : ''}>${esc(e.label)}</option>`).join('')}</select></label>
-        <p class="muted" style="font-size:12px;margin-top:-4px">Alle auf dem Gerät installierten Engines erscheinen hier – z. B. Google, Samsung oder <b>MB Speaker</b>.</p>
-        <label class="f"><span>Stimme</span><select class="inp" id="voice"><option value="">Standard (Deutsch)</option>${voices.map((v) => `<option value="${esc(v.name)}" ${T.voice === v.name ? 'selected' : ''}>${esc(v.name)} · ${v.locale}${v.network ? ' · online' : ''}</option>`).join('')}</select></label>
-        ${range('vRate', 'Sprechtempo', 0.5, 1.6, 0.05, T.rate, (v) => v.toFixed(2) + '×')}${range('vPitch', 'Tonhöhe', 0.6, 1.5, 0.05, T.pitch, (v) => v.toFixed(2))}
-        <div class="row"><button class="btn grow" id="vTest">${icon('mic')} Stimme testen</button>${TTS.isNative() ? `<button class="btn ghost" id="vSet">Android-Einstellungen</button>` : ''}</div>
-        ${TTS.isNative() ? `<button class="list-btn" id="vInst">${icon('plus')} Weitere Stimmen installieren</button>` : ''}`;
+        <p class="muted" style="font-size:12px;margin-top:-4px">Alle installierten Engines erscheinen hier – z. B. Google, Samsung oder <b>MB Speaker</b>.</p>
+        <label class="f"><span>Stimme (${voices.length})</span><select class="inp" id="voice"><option value="">Standard (Deutsch)</option>${voices.map((v) => `<option value="${esc(v.name)}" ${T.voice === v.name ? 'selected' : ''}>${ql(v.quality)} ${esc(v.name)} · ${v.locale}${v.network ? ' · online' : ''}</option>`).join('')}</select></label>
+        <div class="sec-title">Klang der Stimme</div>
+        ${range('vRate', 'Sprechtempo', 0.5, 1.8, 0.01, T.rate, (v) => v.toFixed(2) + '×')}${range('vPitch', 'Tonhöhe', 0.6, 1.5, 0.01, T.pitch, (v) => v.toFixed(2))}${range('vVol', 'Lautstärke der Stimme', 0.2, 1, 0.01, T.volume, (v) => Math.round(v * 100) + '%')}
+        <div class="sec-title">Pausen & Ablauf</div>
+        ${range('vPara', 'Pause zwischen Absätzen', 0, 1500, 50, T.paraPause, (v) => v + ' ms')}${range('vChap', 'Pause nach Kapitelüberschrift', 0, 3000, 100, T.chapterPause, (v) => v + ' ms')}
+        <label class="row" style="margin:6px 0"><input type="checkbox" id="vFlip" ${T.autoFlip ? 'checked' : ''}> <span>In der Buch-Ansicht automatisch umblättern – genau dort, wo die Stimme gerade liest</span></label>
+        <label class="row" style="margin:6px 0 12px"><input type="checkbox" id="vFs" ${T.flipSound ? 'checked' : ''}> <span>Papiergeräusch beim Umblättern während des Vorlesens</span></label>
+        <div class="row"><button class="btn grow" id="vTest">${icon('mic')} Stimme testen</button>${TTS.isNative() ? `<button class="btn ghost" id="vSet">Android</button>` : ''}</div>
+        ${TTS.isNative() ? `<button class="list-btn" id="vInst">${icon('plus')} Weitere / bessere Stimmen installieren</button>` : ''}
+        <p class="muted" style="font-size:12px">Tipp: ★★★-Stimmen klingen am natürlichsten. Die Absätze werden lückenlos aneinandergereiht – die Pausen oben bestimmen allein den Rhythmus.</p>`;
       $('#eng', body).onchange = async (e) => { T.engine = e.target.value; T.voice = ''; saveSettings(); if (TTS.isNative()) { toast('Engine wird geladen …'); await TTS.setEngine(T.engine); } showV(); };
       $('#voice', body).onchange = (e) => { T.voice = e.target.value; saveSettings(); };
-      bindRange(body, 'vRate', (v) => { T.rate = v; saveSettings(); }, (v) => v.toFixed(2) + '×'); bindRange(body, 'vPitch', (v) => { T.pitch = v; saveSettings(); }, (v) => v.toFixed(2));
-      $('#vTest', body).onclick = async () => { AU.duckMusic(true); await TTS.speak(`Hallo, ich bin deine Vorlesestimme. Gemeinsam erzählen wir ${story()?.title ? '„' + story().title + '“' : 'deine Geschichte'}.`, T); AU.duckMusic(false); };
+      const pct = (v) => Math.round(v * 100) + '%';
+      bindRange(body, 'vRate', (v) => { T.rate = v; saveSettings(); }, (v) => v.toFixed(2) + '×'); bindRange(body, 'vPitch', (v) => { T.pitch = v; saveSettings(); }, (v) => v.toFixed(2)); bindRange(body, 'vVol', (v) => { T.volume = v; saveSettings(); }, pct);
+      bindRange(body, 'vPara', (v) => { T.paraPause = v; saveSettings(); }, (v) => v + ' ms'); bindRange(body, 'vChap', (v) => { T.chapterPause = v; saveSettings(); }, (v) => v + ' ms');
+      $('#vFlip', body).onchange = (e) => { T.autoFlip = e.target.checked; saveSettings(); }; $('#vFs', body).onchange = (e) => { T.flipSound = e.target.checked; saveSettings(); };
+      $('#vTest', body).onclick = async () => { AU.duckMusic(true); await TTS.speak(`Hallo, ich bin deine Vorlesestimme. Gemeinsam erzählen wir ${story()?.title ? '„' + story().title + '“' : 'deine Geschichte'}. Klingt das gut?`, T); AU.duckMusic(false); };
       if ($('#vSet', body)) $('#vSet', body).onclick = TTS.openTtsSettings; if ($('#vInst', body)) $('#vInst', body).onclick = TTS.installVoices;
     };
     bindTabs(sh, (k) => (k === 'm' ? showM() : showV())); showM();
@@ -622,8 +686,17 @@ function persistObj(s) { s.updated = Date.now(); saveStories(); }
 const safeName = (n) => String(n || 'Geschichte').replace(/[\\/:*?"<>|]+/g, '').trim().slice(0, 80) || 'Geschichte';
 // Speichern: Android-Dialog „Speichern unter“ (Ordner + Dateiname wählbar) oder Teilen
 async function saveOut(name, b64, mime, share) {
-  if (TTS.isNative() && !share) { const r = await TTS.saveAs(name, b64, mime); if (!r || r.cancelled) { toast('Speichern abgebrochen.'); return false; } toast('✔ Gespeichert: ' + (r.name || name), 4000); return true; }
-  await saveFile(name, b64, mime); if (!TTS.isNative()) toast('✔ Heruntergeladen: ' + name, 4000); return true;
+  if (!b64 || !b64.length) { toast('Export leer – bitte erneut versuchen.', 5000); return false; }
+  if (TTS.isNative()) {
+    const L = loader(share ? 'Wird zum Teilen vorbereitet …' : 'Datei wird übergeben …', '');
+    try {
+      if (share) { await TTS.shareFile(name, b64, mime, (p) => L.set(Math.round(p * 100) + ' %')); L.close(); return true; }
+      const r = await TTS.saveAs(name, b64, mime, (p) => L.set(Math.round(p * 100) + ' %')); L.close();
+      if (!r || r.cancelled) { toast('Speichern abgebrochen.'); return false; }
+      toast(`✔ Gespeichert: ${r.name || name} (${((r.bytes || 0) / 1048576).toFixed(1).replace('.', ',')} MB)`, 4500); snd('done'); return true;
+    } catch (e) { L.close(); toast(e.message || 'Speichern fehlgeschlagen', 6000); return false; }
+  }
+  await saveFile(name, b64, mime); toast('✔ Heruntergeladen: ' + name, 4000); return true;
 }
 function exportSheet(s) {
   if (!s) return;
@@ -635,7 +708,7 @@ function exportSheet(s) {
     $$('[data-f]', sh).forEach((b) => b.onclick = async () => {
       const f = FORMATS.find((x) => x.id === b.dataset.f); let base = safeName($('#xName', sh).value); if (f.id === 'cover') base += '_Cover'; if (f.id === 'back') base += '_Rueckseite';
       const name = base + '.' + f.ext; const L = loader(f.name + ' wird erstellt …', ''); await pause(60);
-      try { const b64 = await buildExport(s, f.id, L); L.close(); snd('done'); await saveOut(name, b64, f.mime, mode === 'share'); }
+      try { const b64 = await buildExport(s, f.id, L); L.close(); await saveOut(name, b64, f.mime, mode === 'share'); }
       catch (e) { L.close(); snd('error'); toast(e.message || 'Export fehlgeschlagen', 6000); console.error(e); }
     });
   });
