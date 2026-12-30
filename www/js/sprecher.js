@@ -16,10 +16,13 @@ export async function preload() { if (MV) { try { return await MV.prepare(); } c
 
 /* ---------- Eingebaute Stimme ---------- */
 const b64buf = (b) => { const s = atob(b); const u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u.buffer; };
+let steps = 12;
 async function synthMB(text, sid, speed) {
   if (window.__MB_SYNTH) { const r = await fetch(`${window.__MB_SYNTH}?sid=${sid}&speed=${speed}&t=${encodeURIComponent(text)}`); return decode(await r.arrayBuffer()); }
   if (!MV) throw new Error('Eingebaute Stimme gibt es nur in der Android-App.');
-  const r = await MV.synth({ text, sid, speed, steps: 12 }); return decode(b64buf(r.wav));
+  const r = await MV.synth({ text, sid, speed, steps }); const au = decode(b64buf(r.wav));
+  // Langsame Geräte: Rechenaufwand senken, bevor Lücken entstehen; schnelle Geräte behalten volle Güte
+  const load = r.ms / 1000 / (au.x.length / au.sr); if (load > 0.7 && steps > 5) steps = Math.max(5, Math.floor(steps * 0.6 / load)); return au;
 }
 // WAV (16 Bit, mono) direkt lesen – unabhängig von decodeAudioData
 function decode(ab) {
