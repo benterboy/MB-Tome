@@ -23,6 +23,8 @@ const mix = (a, b, t) => a.map((x, i) => x + (b[i] - x) * t);
 const rgb = (c, a = 1) => `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a})`;
 const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
 
+// Bildspeicher sofort freigeben (Android räumt große Zeichenflächen sonst zu spät auf)
+export const free = (c) => { if (c) c.width = c.height = 0; };
 export function canvas(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
 
 /* ===================== TEXTUREN ===================== */
@@ -77,7 +79,7 @@ export function texture(id, w = 512, h = 512, seed = 'mb') {
   const hw = Math.ceil(w / 2), hh = Math.ceil(h / 2); const src = rawTexture(id, hw, hh, seed); const c = canvas(w, h); const x = c.getContext('2d');
   x.drawImage(src, 0, 0); x.save(); x.translate(w, 0); x.scale(-1, 1); x.drawImage(src, 0, 0); x.restore();
   x.save(); x.translate(0, h); x.scale(1, -1); x.drawImage(src, 0, 0); x.restore(); x.save(); x.translate(w, h); x.scale(-1, -1); x.drawImage(src, 0, 0); x.restore();
-  texCache.set(key, c); return c;
+  free(src); while (texCache.size > 60) texCache.delete(texCache.keys().next().value); texCache.set(key, c); return c;
 }
 function rawTexture(id, w, h, seed) {
   const T = TEXTURES[id] || TEXTURES.parchment; const c = canvas(w, h); const x = c.getContext('2d');
@@ -340,9 +342,9 @@ export function illustration({ genre, seed, text, frame = 'baroque', tone = 'gol
   const inner = canvas(w - inset * 2, h - inset * 2 - (frame === 'polaroid' ? inset * 2.5 : 0));
   drawScene(inner.getContext('2d'), inner.width, inner.height, { genre, seed, text });
   if (frame !== 'none') { x.fillStyle = '#111'; x.fillRect(0, 0, w, h); }
-  x.drawImage(inner, inset, inset);
+  x.drawImage(inner, inset, inset); const iw = inner.width, ih = inner.height; free(inner);
   // Passepartout-Schatten
-  if (frame !== 'none') { x.save(); x.strokeStyle = 'rgba(0,0,0,.5)'; x.lineWidth = 6; x.shadowColor = '#000'; x.shadowBlur = 14; x.strokeRect(inset - 3, inset - 3, inner.width + 6, inner.height + 6); x.restore(); }
+  if (frame !== 'none') { x.save(); x.strokeStyle = 'rgba(0,0,0,.5)'; x.lineWidth = 6; x.shadowColor = '#000'; x.shadowBlur = 14; x.strokeRect(inset - 3, inset - 3, iw + 6, ih + 6); x.restore(); }
   drawFrame(x, w, h, frame, tone); return c;
 }
 

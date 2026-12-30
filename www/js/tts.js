@@ -68,3 +68,4 @@ async function toCache(name, base64, onProg) {
 }
 export async function saveAs(name, base64, mime, onProg) { if (!MB) return null; const path = await toCache(name, base64, onProg); return MB.saveAs({ name, mime, path }); }
 export async function shareFile(name, base64, mime, onProg) { if (!MB) return null; const path = await toCache(name, base64, onProg); return MB.shareFile({ path, mime }); }
+export async function saveCached(path, name, mime) { return MB.saveAs({ name, mime, path }); }

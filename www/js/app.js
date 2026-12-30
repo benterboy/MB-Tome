@@ -1,6 +1,6 @@
 // MB You – Deine Geschichte · Bionik-Software · Michael Benter
 import * as AU from './audio.js';
-import { TEXTURES, FRAMES, PALETTES, texture, textureURL, illustration, cover, backCover, drawScene, canvas } from './art.js';
+import { free, TEXTURES, FRAMES, PALETTES, texture, textureURL, illustration, cover, backCover, drawScene, canvas } from './art.js';
 import { GENRES, STYLES, LENGTHS } from './genres.js';
 import { generateStory, continueStory, makeSummary, makeBlurb, makeVita } from './engine.js';
 import { AI_DEFAULTS, PROVIDERS, normalizeAI, listModels, AI_LENGTHS, aiPlan, aiChapter, aiPlanContinuation, aiExtras, aiRegie, aiTest } from './ai.js';
@@ -9,10 +9,10 @@ import { buildEpub } from './epub.js';
 import { buildPlayer, parseImport } from './player.js';
 import * as TTS from './tts.js';
 import * as SP from './sprecher.js';
-import { listQuotes } from './regie.js';
+import { listQuotes, editChapter, wordRx, countWord, replaceWord, pronounce, clean } from './regie.js';
 import { exportPDF, saveFile, renderBook, layoutBook, drawPage, fileName, b64FromBytes } from './book.js';
 
-const VERSION = '1.4.0';
+const VERSION = '1.5.0';
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -47,6 +47,7 @@ const SFX_WORDS = { thunder: ['donner', 'gewitter', 'blitz'], rain: ['regen', 'r
 
 const S = { settings: { ...DEF_SETTINGS, ...load('mbyou.settings', {}) }, stories: load('mbyou.stories', []), cur: null, draft: null, stack: [], reading: null, paused: false };
 S.settings.ai = normalizeAI(S.settings.ai || {}); S.settings.tts = { ...DEF_SETTINGS.tts, ...(S.settings.tts || {}) }; S.settings.sp = { ...SP.SP_DEFAULTS, ...(S.settings.sp || {}) };
+SP.setLexicon(S.settings.lex);
 const spCfg = () => ({ ...S.settings.sp, key: S.settings.ai.keys?.gemini || '' });
 const saveSettings = () => save('mbyou.settings', S.settings);
 const saveStories = () => save('mbyou.stories', S.stories);
@@ -169,7 +170,7 @@ function toggleGenre(g, arr, after) {
 
 /* ---------- Leser ---------- */
 const illuCache = new Map();
-function illuURL(p, s) { const k = JSON.stringify(p.img) + p.text.length; if (illuCache.has(k)) return illuCache.get(k); const c = illustration({ genre: p.img.genre, seed: p.img.seed, text: p.text + ' ' + s.hero.place, frame: p.img.frame, tone: p.img.tone || s.design.tone, w: 900, h: 640 }); const u = c.toDataURL('image/jpeg', 0.88); illuCache.set(k, u); return u; }
+function illuURL(p, s) { const k = JSON.stringify(p.img) + p.text.length; if (illuCache.has(k)) return illuCache.get(k); const c = illustration({ genre: p.img.genre, seed: p.img.seed, text: p.text + ' ' + s.hero.place, frame: p.img.frame, tone: p.img.tone || s.design.tone, w: 900, h: 640 }); const u = c.toDataURL('image/jpeg', 0.88); free(c); while (illuCache.size > 24) illuCache.delete(illuCache.keys().next().value); illuCache.set(k, u); return u; }
 
 function designVars(s) {
   const D = s.design; const light = !!TEXTURES[D.bg]?.light;
@@ -192,11 +193,11 @@ VIEWS.reader = (scrollTo) => {
   renderStory(typeof scrollTo === 'string' ? scrollTo : null);
   $('#toolbar').classList.remove('hidden'); if (S.settings.sp.engine !== 'device') setTimeout(() => SP.preload(), 800);
   $('#toolbar').innerHTML = [['read', 'play', 'Vorlesen'], ['music', 'music', 'Klang'], ['cont', 'plus', 'Weiter'], ['design', 'palette', 'Design'], ['bookx', 'book', 'Buch'], ['save', 'save', 'Speichern']].map(([a, i, l]) => `<button class="tool" data-act="${a}" id="tb_${a}">${icon(i)}${l}</button>`).join('');
-  updateReadBtn();
+  updateReadBtn(); { const q = getPos(s.id); if (q && !bookMode && !scrollTo) setTimeout(() => $(`.p[data-ci="${q.ci}"][data-pi="${q.pi}"]`)?.scrollIntoView({ block: 'center' }), 120); }
 };
 
 function renderStory(scrollTo) {
-  if (S.settings.viewMode === 'book') { const m = scrollTo && scrollTo.match(/#ch(\d+)/); return renderBookMode(m ? `h:${m[1]}` : null); }
+  if (S.settings.viewMode === 'book') { const m = scrollTo && scrollTo.match(/#ch(\d+)/); const q = !m && !BK && getPos(story().id); return renderBookMode(m ? `h:${m[1]}` : q ? `${q.ci}:${q.pi}` : null); }
   destroyBook(); const s = story(); const v = $('#view'); v.classList.remove('bookview');
   v.innerHTML = `<article class="paper"><div class="ttl"><small>${s.genres.map((g) => GENRES[g]?.name).join(' · ')}</small><h2>${esc(s.title)}</h2>${s.subtitle ? `<div style="font-style:italic;opacity:.8;margin-top:6px">${esc(s.subtitle)}</div>` : ''}${ORN}<small>${esc(s.author?.name || '')}</small></div>
     ${s.chapters.map((c, ci) => `<section class="chapter" id="ch${ci}"><div class="kap">Kapitel ${ci + 1}</div><h3>${esc(c.title)}</h3>${ORN}
@@ -230,7 +231,7 @@ function jumpSheet() {
     $$('[data-ch]', sh).forEach((b) => b.onclick = () => { const i = +b.dataset.ch; closeSheet(); if (inBook) { AU.pageFlip(); BK.flip.goTo(L.chapterPage[i], false); } else $(`#ch${i}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
   });
 }
-function destroyBook() { if (BK) { BK.flip.destroy(); BK = null; } }
+function destroyBook() { if (BK) { BK.flip.destroy(); BK.wipe(); BK = null; } }
 function renderBookMode(targetKey) {
   const s = story(); const v = $('#view'); const keepKey = targetKey || (BK ? BK.keyAt(BK.flip.current) : null); destroyBook();
   v.innerHTML = ''; v.classList.add('bookview'); v.style.backgroundImage = ''; v.scrollTop = 0;
@@ -240,14 +241,16 @@ function renderBookMode(targetKey) {
     const o = { w: W, h: H, fs: Math.round(D.size * dpr), lh: D.lh, paper: D.bg, ink: dv.color, accent: dv.accent, font: D.font, head: D.headFont, tone: D.tone, margin: Math.round(Math.min(W, H) * 0.08) };
     return { o, L: layoutBook(s, o) }; };
   let { o, L } = build(); const cache = new Map(); let photo = null; photoImg(s).then((p) => { photo = p; });
-  const getPage = (i) => { const hk = BK && BK.hl && BK.pagesOf(BK.hl).includes(i) ? BK.hl : ''; const k = i + '|' + hk; if (!cache.has(k)) { if (cache.size > 10) cache.delete(cache.keys().next().value); cache.set(k, drawPage(L, i, s, o, photo, hk)); } return cache.get(k); };
-  const flip = createFlipBook(host, { count: L.pages.length, getPage, sound: (vol) => AU.pageFlip(vol || 1), onTurn: (i) => { pageInfo(i); },
+  const getPage = (i) => { const c = cache.get(i); if (c) { cache.delete(i); cache.set(i, c); return c; } while (cache.size >= 5) { const old = cache.keys().next().value; free(cache.get(old)); cache.delete(old); } const n = drawPage(L, i, s, o, photo); cache.set(i, n); return n; };
+  const wipe = () => { cache.forEach(free); cache.clear(); };
+  const overlay = (x, i) => { const key = BK && BK.hl; if (!key) return; const fs = L.fs, CW = L.W - 2 * L.M; (L.pages[i].items || []).forEach((it) => { if (it.t !== 'line' || it.key !== key) return; x.fillStyle = 'rgba(201,166,84,.22)'; x.fillRect(L.M - fs * 0.4, it.y - fs * 1.05, CW + fs * 0.8, L.lh); x.fillStyle = o.accent; x.fillRect(L.M - fs * 0.75, it.y - fs * 1.05, Math.max(2, 3 * L.W / 1050), L.lh); }); };
+  const flip = createFlipBook(host, { count: L.pages.length, getPage, overlay, sound: (vol) => AU.pageFlip(vol || 1), onTurn: (i) => { pageInfo(i); },
     onTap: () => $('#toolbar').classList.toggle('hidden'), backColor: dv.light ? '#efe7d6' : '#2a2622' });
-  BK = { flip, hl: null, get L() { return L; },
+  BK = { flip, wipe, hl: null, get L() { return L; },
     pagesOf: (key) => [...new Set((L.segs[key] || []).map((x) => x.page).concat(L.paraPage[key] ?? []))],
     keyAt: (i) => Object.keys(L.paraPage).find((k) => L.paraPage[k] === i) || null,
-    setHL: (key) => { if (flip.isBusy()) { setTimeout(() => BK && BK.setHL(key), 120); return; } const old = BK.hl; BK.hl = key; [...(old ? BK.pagesOf(old) : []), ...(key ? BK.pagesOf(key) : [])].forEach((pg) => [...cache.keys()].filter((k) => k.startsWith(pg + '|')).forEach((k) => cache.delete(k))); flip.redraw(); },
-    rebuild: () => { const key = BK.keyAt(flip.current); ({ o, L } = build()); cache.clear(); flip.count = L.pages.length; flip.current = Math.min(L.pages.length - 1, key && L.paraPage[key] !== undefined ? L.paraPage[key] : flip.current); flip.redraw(); pageInfo(flip.current); } };
+    setHL: (key) => { if (flip.isBusy()) { setTimeout(() => BK && BK.setHL(key), 120); return; } if (BK.hl === key) return; BK.hl = key; flip.redraw(); },
+    rebuild: () => { const key = BK.keyAt(flip.current); ({ o, L } = build()); wipe(); flip.count = L.pages.length; flip.current = Math.min(L.pages.length - 1, key && L.paraPage[key] !== undefined ? L.paraPage[key] : flip.current); flip.redraw(); pageInfo(flip.current); } };
   flip.onResize = () => BK && BK.rebuild();
   const info = document.createElement('button'); info.className = 'pageinfo'; info.onclick = () => jumpSheet(); v.appendChild(info);
   const pageInfo = (i) => { const pg = L.pages[i]; info.textContent = (pg.kind === 'cover' ? 'Cover' : pg.kind === 'back' ? 'Rückseite' : `Seite ${i + 1} / ${L.pages.length}`) + '  ▾'; };
@@ -259,7 +262,7 @@ function passageSheet(ci, pi) {
   const s = story(); const p = s.chapters[ci].paras[pi]; const pel = $(`.p[data-ci="${ci}"][data-pi="${pi}"]`); $$('.p.sel').forEach((x) => x.classList.remove('sel')); pel?.classList.add('sel');
   const g = s.chapters[ci].genres?.[0] || s.genres[0];
   openSheet(`<h2>Passage gestalten</h2><p class="muted" style="margin-top:-6px;font-size:13px">„${esc(p.text.slice(0, 90))}…“</p>
-    ${tabs([['img', 'Grafik'], ['sfx', 'Soundeffekt'], ['txt', 'Text'], ['go', 'Vorlesen']], 'img')}<div id="pbody"></div>`, (sh) => {
+    ${tabs([['img', 'Grafik'], ['sfx', 'Soundeffekt'], ['txt', 'Text'], ['who', 'Sprecher'], ['go', 'Vorlesen']], 'img')}<div id="pbody"></div>`, (sh) => {
     const body = $('#pbody', sh);
     const showImg = () => {
       const cur = p.img || { genre: g, seed: s.seed + ci + '-' + pi, frame: s.design.frame, tone: s.design.tone };
@@ -286,21 +289,26 @@ function passageSheet(ci, pi) {
     };
     const showTxt = () => {
       body.innerHTML = `<textarea class="inp" id="ptxt" style="min-height:200px">${esc(p.text)}</textarea><div class="row" style="margin-top:12px"><button class="btn ghost" id="pDel">${icon('trash')} Absatz löschen</button><button class="btn grow" id="pSave">Speichern</button></div>`;
-      $('#pSave', body).onclick = () => { p.text = $('#ptxt', body).value; delete s.chapters[ci].regie; persist(); closeSheet(); renderStory(); };
-      $('#pDel', body).onclick = () => { s.chapters[ci].paras.splice(pi, 1); delete s.chapters[ci].regie; persist(); closeSheet(); renderStory(`#ch${ci}`); };
+      $('#pSave', body).onclick = () => { const nt = $('#ptxt', body).value; editChapter(s.chapters[ci], () => (p.text = nt)); persist(); closeSheet(); renderStory(); };
+      $('#pDel', body).onclick = () => { editChapter(s.chapters[ci], (c) => c.paras.splice(pi, 1)); persist(); closeSheet(); renderStory(`#ch${ci}`); };
     };
     const showGo = () => { body.innerHTML = `<button class="btn block gold" id="rdHere">${icon('play')} Ab hier vorlesen</button>`; $('#rdHere', body).onclick = () => { closeSheet(); startReading(ci, pi); }; };
-    const map = { img: showImg, sfx: showSfx, txt: showTxt, go: showGo }; bindTabs(sh, (k) => map[k]()); showImg();
+    const showWho = () => {
+      const ch = s.chapters[ci]; const cfg = spCfg(); const cast = SP.buildCast(s, cfg.narrator); const now = SP.direct(s, cast, ci, { ...cfg, roles: true })[pi].segs.filter((x) => x.q); const qs = listQuotes(ch).filter((q) => q.pi === pi); const names = [...new Set([...cast.keys(), ...now.map((x) => x.who).filter(Boolean)])];
+      body.innerHTML = qs.length ? qs.map((q, i) => { const cur = now.find((x) => x.a === q.a) || {}; return `<div class="castrow"><b style="font-weight:500">${esc(q.text.slice(0, 80))}</b><div class="row"><select class="inp grow" data-w="${i}" aria-label="Wer spricht">${names.map((n) => `<option ${n === cur.who ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select><select class="inp grow" data-m="${i}" aria-label="Stimmung">${Object.entries(SP.MOODS).map(([k, m]) => `<option value="${k}" ${k === cur.mood ? 'selected' : ''}>${m.name}</option>`).join('')}</select></div></div>`; }).join('') + '<button class="btn block" id="wOk" style="margin-top:12px">Übernehmen</button>' : '<p class="muted">In diesem Absatz spricht nur die Erzählstimme.</p>';
+      if ($('#wOk', body)) $('#wOk', body).onclick = () => { ch.regie = ch.regie || { n: ch.paras.length, list: [] }; qs.forEach((q, i) => { const w = $(`[data-w="${i}"]`, body).value, m = $(`[data-m="${i}"]`, body).value; const c = cast.get(w) || now.find((x) => x.who === w); ch.regie.list = ch.regie.list.filter((r) => !(r.pi === pi && r.a === q.a)); ch.regie.list.push({ pi, a: q.a, who: w, g: c?.g || SP.voiceById(c?.v).g, m }); }); persist(); closeSheet(); toast('Sprecher gemerkt.'); };
+    };
+    const map = { who: showWho, img: showImg, sfx: showSfx, txt: showTxt, go: showGo }; bindTabs(sh, (k) => map[k]()); showImg();
   });
 }
 
 /* ---------- Vorlesen ---------- */
-function updateReadBtn() { const b = $('#tb_read'); if (!b) return; const on = !!S.reading; b.classList.toggle('on', on); b.innerHTML = `${icon(on ? (S.paused ? 'play' : 'pause') : 'play')}${on ? (S.paused ? 'Weiter' : 'Pause') : 'Vorlesen'}`; }
+function updateReadBtn() { const b = $('#tb_read'); if (!b) return; const on = !!S.reading; b.classList.toggle('on', on); b.innerHTML = `${icon(on ? 'pause' : 'play')}${on ? 'Pause' : story() && getPos(story().id) ? 'Weiter' : 'Vorlesen'}`; }
 const RD = { timers: new Set(), cps: 14 };
-function startReading(ci = 0, pi = 0) {
+function startReading(ci = 0, pi = 0, from = null) {
   stopReading(); const s = story(); const token = {}; S.reading = token; S.paused = false; S.pos = { ci, pi }; updateReadBtn();
   AU.initAudio(); if (S.settings.autoMusic && !AU.musicPlaying()) AU.playMusic(GENRES[s.genres[0]]?.music || S.settings.track);
-  AU.duckMusic(true); TTS.keepAwake(true); if (S.settings.sp.engine !== 'device') return performBook(s, token, ci, pi);
+  AU.duckMusic(true); if (S.settings.sp.screen !== false || S.settings.sp.engine === 'device') TTS.keepAwake(true); SP.session(true, s.title); readFlag(s.id); if (S.settings.sp.engine !== 'device') return performBook(s, token, ci, pi, from);
   const T = { ...DEF_SETTINGS.tts, ...S.settings.tts };
   // Ablaufliste: Kapitelüberschrift, Pausen, Absätze – wird lückenlos in die Sprachwarteschlange gespeist
   const items = [];
@@ -314,7 +322,7 @@ function startReading(ci = 0, pi = 0) {
     if (!live()) return; it.t0 = performance.now();
     if (it.kind === 'h') { if (BK) { if (T.autoFlip) goPage(BK.L.paraPage[`h:${it.ci}`], T); } else $(`#ch${it.ci}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
     if (it.kind !== 'p') return;
-    S.pos = { ci: it.ci, pi: it.pi }; const key = `${it.ci}:${it.pi}`; const para = s.chapters[it.ci].paras[it.pi];
+    S.pos = { ci: it.ci, pi: it.pi }; setPos(s.id, S.pos); readFlag(s.id); const key = `${it.ci}:${it.pi}`; const para = s.chapters[it.ci].paras[it.pi];
     if (S.settings.autoSfx) (para.sfx || []).forEach((k, n) => setTimeout(() => live() && AU.playSfx(k), n * 700));
     if (BK) {
       const segs = BK.L.segs[key] || [{ page: BK.L.paraPage[key], text: para.text }]; let off = 0; it.segs = segs.map((g) => { const o = off; off += TTS.speakable(g.text).length + 1; return { page: g.page, off: o }; });
@@ -324,7 +332,7 @@ function startReading(ci = 0, pi = 0) {
     } else { const el = $(`.p[data-ci="${it.ci}"][data-pi="${it.pi}"]`); $$('.p.reading').forEach((x) => x.classList.remove('reading')); el?.classList.add('reading'); el?.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
   };
   const onRange = (it, pos) => { if (!live() || !BK || !it.segs || !T.autoFlip) return; it.gotRange = true; let pg = it.segs[0].page; for (const g of it.segs) if (pos >= g.off - 2) pg = g.page; goPage(pg, T); };
-  const finish = (ended) => { if (!live()) return; S.reading = null; RD.timers.forEach(clearTimeout); RD.timers.clear(); AU.duckMusic(false); TTS.keepAwake(false); $$('.p.reading').forEach((x) => x.classList.remove('reading')); if (BK) BK.setHL(null); updateReadBtn(); if (ended) { toast('Ende der Geschichte. ✨'); snd('done'); } };
+  const finish = (ended) => { if (!live()) return; S.reading = null; RD.timers.forEach(clearTimeout); RD.timers.clear(); AU.duckMusic(false); TTS.keepAwake(false); SP.session(false); readFlag(null); $$('.p.reading').forEach((x) => x.classList.remove('reading')); if (BK) BK.setHL(null); updateReadBtn(); if (ended) { setPos(s.id, null); toast('Ende der Geschichte. ✨'); snd('done'); } };
   const feed = () => {
     while (live() && next < items.length && next - done < AHEAD) {
       const idx = next++; const it = items[idx];
@@ -338,27 +346,38 @@ function startReading(ci = 0, pi = 0) {
   if (!items.length) return finish(true); feed();
 }
 // Hörspiel: eigene Sprecherstimmen mit Rollen und Ausdruck; Umblättern satzgenau
-function performBook(s, token, ci, pi) {
+// Lesestelle: satzgenau, je Buch dauerhaft gemerkt
+const getPos = (id) => load('mbyou.pos', {})[id] || null;
+function setPos(id, p) { const all = load('mbyou.pos', {}); if (p) all[id] = p; else delete all[id]; save('mbyou.pos', all); }
+const readFlag = (id) => { try { id ? localStorage.setItem('mbyou.reading', JSON.stringify({ id, t: Date.now() })) : localStorage.removeItem('mbyou.reading'); } catch (e) {} };
+function resumeReading() { const s = story(), p = getPos(s.id); if (!p || !s.chapters[p.ci]?.paras[p.pi]) return startReading(0, 0); return startReading(p.ci, p.pi, p.a || 0); }
+async function regieFor(s, c, manual) { // Regie per KI für ein Kapitel (einmalig, wird im Buch gespeichert)
+  const ch = s.chapters[c]; if (!ch || ch.regie || !S.settings.sp.autoRegie || S.settings.ai.provider === 'off' || !S.settings.sp.roles) return; const q = listQuotes(ch); if (!q.length || navigator.onLine === false) return; const ac = new AbortController(); const h = setTimeout(() => ac.abort(), manual ? 20000 : 90000);
+  try { const list = []; for (let k = 0; k < q.length; k += 80) list.push(...await aiRegie({ ...S.settings.ai, once: true }, s, c, q.slice(k, k + 80), [...SP.buildCast(s, S.settings.sp.narrator).keys()], Object.keys(SP.MOODS), ac.signal)); if (!ch.regie) { ch.regie = { n: ch.paras.length, list }; saveStories(); } } catch (e) { console.warn('Regie', e.message); } finally { clearTimeout(h); }
+}
+function performBook(s, token, ci, pi, from) {
   const cfg = spCfg(); const live = () => S.reading === token; let lastKey = null;
   const end = () => { if (!live()) return false; stopReading(); return true; };
   SP.play(s, ci, pi, cfg, {
     onWait: (on) => { if (live()) speakerBar(on ? { wait: true } : null); },
     onNote: (t) => toast(t, 6000),
     onError: (e) => { if (end()) { snd('error'); toast(e.message, 7000); } },
-    onEnd: () => { if (end()) { toast('Ende der Geschichte. ✨'); snd('done'); } },
+    onCast: (r) => { if (JSON.stringify(r) !== JSON.stringify(s.castv)) { s.castv = r; saveStories(); } },
+    beforeChapter: async (c, first) => { if (first) { if (!s.chapters[c].regie) speakerBar({ note: 'Die Regie verteilt die Rollen …' }); await regieFor(s, c, true); regieFor(s, c + 1); } else { await Promise.race([regieFor(s, c), pause(15000)]); regieFor(s, c + 1); } },
+    onEnd: () => { if (end()) { setPos(s.id, null); toast('Ende der Geschichte. ✨'); snd('done'); } },
     onMark: (it, d) => {
       if (!live()) return; speakerBar({ who: it.head ? null : it.who, v: it.v, mood: it.q ? it.mood : null });
       if (it.head) { if (BK) { if (cfg.autoFlip) goPage(BK.L.paraPage[it.key], cfg); } else $(`#ch${it.ci}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
-      S.pos = { ci: it.ci, pi: it.pi };
+      S.pos = { ci: it.ci, pi: it.pi, a: it.a }; setPos(s.id, S.pos); readFlag(s.id);
       if (it.key !== lastKey) { lastKey = it.key; const para = s.chapters[it.ci].paras[it.pi]; if (S.settings.autoSfx) (para.sfx || []).forEach((k, n) => setTimeout(() => live() && AU.playSfx(k), n * 700));
         if (BK) BK.setHL(it.key); else { $$('.p.reading').forEach((x) => x.classList.remove('reading')); const el = $(`.p[data-ci="${it.ci}"][data-pi="${it.pi}"]`); el?.classList.add('reading'); el?.scrollIntoView({ behavior: 'smooth', block: 'center' }); } }
       if (BK && cfg.autoFlip) { const segs = BK.L.segs[it.key] || []; let off = 0; const pages = segs.map((g) => { const o = off; off += g.text.length + 1; return { page: g.page, off: o }; }); if (!pages.length) return;
         let pg = pages[0].page; pages.forEach((g) => { if (it.a >= g.off - 3) pg = g.page; else if (g.off < it.b - 2) { const tm = setTimeout(() => { RD.timers.delete(tm); if (live()) goPage(g.page, cfg); }, (d * (g.off - it.a) / (it.b - it.a)) * 1000); RD.timers.add(tm); } }); goPage(pg, cfg); }
     },
-  });
+  }, from);
 }
 function speakerBar(o) { let b = $('#spk'); if (!o) return; if (!b) { b = document.createElement('div'); b.id = 'spk'; document.body.appendChild(b); } if (o.off) { b.remove(); return; }
-  b.className = o.wait ? 'wait' : 'on'; b.textContent = o.wait ? 'Die Sprecher machen sich bereit …' : (o.who || 'Erzählstimme') + (o.mood && o.mood !== 'neutral' ? ' · ' + SP.MOODS[o.mood].name : ''); }
+  b.className = o.wait || o.note ? 'wait' : 'on'; b.textContent = o.note ? o.note : o.wait ? 'Die Sprecher machen sich bereit …' : (o.who || 'Erzählstimme') + (o.mood && o.mood !== 'neutral' ? ' · ' + SP.MOODS[o.mood].name : ''); }
 // Nicht blockierendes Umblättern (Sprache läuft dabei weiter)
 function goPage(page, T) {
   if (!BK || page === undefined || page === null) return; const f = BK.flip;
@@ -366,7 +385,7 @@ function goPage(page, T) {
   if (f.isBusy()) { const tm = setTimeout(() => { RD.timers.delete(tm); goPage(page, T); }, 120); RD.timers.add(tm); return; }
   if (page === f.current + 1) f.next(T?.flipMs || 620, T?.flipSound === false); else f.goTo(page, false);
 }
-function stopReading() { if (!S.reading) return; S.reading = null; S.paused = false; RD.timers.forEach(clearTimeout); RD.timers.clear(); TTS.keepAwake(false); SP.stop(); speakerBar({ off: true }); TTS.stopSpeak(); AU.duckMusic(false); $$('.p.reading').forEach((x) => x.classList.remove('reading')); if (BK) BK.setHL(null); updateReadBtn(); }
+function stopReading() { if (!S.reading) return; S.reading = null; S.paused = false; RD.timers.forEach(clearTimeout); RD.timers.clear(); TTS.keepAwake(false); SP.stop(); SP.session(false); readFlag(null); speakerBar({ off: true }); TTS.stopSpeak(); AU.duckMusic(false); $$('.p.reading').forEach((x) => x.classList.remove('reading')); if (BK) BK.setHL(null); updateReadBtn(); }
 
 /* ---------- Aktionen ---------- */
 const ACTS = {
@@ -381,15 +400,20 @@ const ACTS = {
     if (st < 2) { snd('ok'); VIEWS.wizard(st + 1); $('#view').scrollTop = 0; return; }
     await createStory();
   },
-  read: () => { if (!S.reading) { if (BK) { const k = BK.keyAt(BK.flip.current) || (Object.keys(BK.L.paraPage).filter((x) => BK.L.paraPage[x] >= BK.flip.current).sort((a, b) => BK.L.paraPage[a] - BK.L.paraPage[b])[0]); const m = k && k.match(/^(h:)?(\d+):?(\d+)?/); if (m) return startReading(+m[2], m[1] ? 0 : +m[3] || 0); } return startReading(0, 0); } if (S.paused) { S.paused = false; startReading(S.pos.ci, S.pos.pi); } else { const pos = S.pos; stopReading(); S.pos = pos; S.paused = true; S.reading = null; updateReadBtnPaused(); } },
+  read: () => {
+    if (S.reading) { stopReading(); toast('Pause. „Weiter“ liest genau hier weiter.'); return; }
+    const s = story(), p = getPos(s.id); const here = () => { if (!BK) return null; const pg = BK.flip.current; const k = Object.keys(BK.L.paraPage).filter((x) => BK.L.paraPage[x] >= pg).sort((a, b) => BK.L.paraPage[a] - BK.L.paraPage[b] || (a.startsWith('h') ? -1 : 1))[0]; const m = k && k.match(/^(h:)?(\d+):?(\d+)?/); return m ? [+m[2], m[1] ? 0 : +m[3] || 0] : [0, 0]; };
+    if (!p) return startReading(...(here() || [0, 0]));
+    if (BK) { const pages = BK.pagesOf(`${p.ci}:${p.pi}`); if (!pages.includes(BK.flip.current) && BK.flip.current > 1) return openSheet(`<h2>Wo soll ich lesen?</h2><button class="btn gold block" id="rA">${icon('play')} Weiter, wo ich war (Kapitel ${p.ci + 1}, Seite ${(pages[0] ?? 0) + 1})</button><button class="btn ghost block" id="rB" style="margin-top:10px">Ab dieser Seite (${BK.flip.current + 1})</button>`, (sh) => { $('#rA', sh).onclick = () => { closeSheet(); resumeReading(); }; $('#rB', sh).onclick = () => { closeSheet(); startReading(...here()); }; }); }
+    resumeReading();
+  },
   viewMode: () => { S.settings.viewMode = S.settings.viewMode === 'book' ? 'scroll' : 'book'; saveSettings(); stopReading(); snd('page'); VIEWS.reader(); toast(S.settings.viewMode === 'book' ? 'Buch-Ansicht: wischen oder Seitenrand antippen zum Umblättern' : 'Scroll-Ansicht'); },
   importBook: () => { const i = document.createElement('input'); i.type = 'file'; i.accept = '.html,.htm,.mbyou,.json,text/html,application/json'; i.onchange = async () => { const f = i.files[0]; if (!f) return; try { const txt = await f.text(); let list; try { const j = JSON.parse(txt); list = j.type === 'mbyou-library' ? j.stories : null; } catch (e) {} if (!list) list = [parseImport(txt)];
             list.forEach((st, k) => { st.id = 's' + Date.now().toString(36) + k; st.updated = Date.now(); if (!st.cover?.thumb) makeThumb(st); S.stories.push(st); }); saveStories(); toast(list.length > 1 ? `${list.length} Geschichten importiert.` : '„' + list[0].title + '“ importiert.'); snd('done'); VIEWS[S.view] && VIEWS[S.view](S.arg); } catch (e) { toast(e.message, 5000); } }; i.click(); },
   save: () => exportSheet(story()), files: () => go('files'),
   music: () => musicSheet(), cont: () => continueSheet(), design: () => designSheet(), bookx: () => bookSheet(), more: () => moreSheet(),
 };
-function updateReadBtnPaused() { const b = $('#tb_read'); b.classList.add('on'); b.innerHTML = `${icon('play')}Weiter`; b.dataset.act = 'resume'; }
-ACTS.resume = (b) => { b.dataset.act = 'read'; startReading(S.pos.ci, S.pos.pi); };
+
 
 function newStoryObj(d, seed, mode) {
   return { id: 's' + seed, created: Date.now(), updated: Date.now(), seed, mode, hero: { ...d.hero }, genres: d.genres.slice(), style: d.style, length: d.length, pov: d.pov, idea: d.idea || '', cast: d.cast || '',
@@ -522,6 +546,9 @@ function moreSheet() {
     <div class="sec-title">Länge ändern</div><div class="seg" id="mLen">${Object.entries(LENGTHS).map(([k, l]) => `<button data-k="${k}" class="${s.length === k ? 'on' : ''}">${l.name}</button>`).join('')}</div>
     <p class="muted" style="font-size:12px">${s.mode === 'ai' ? 'Das Buch wird vom KI-Autor in der neuen Länge komplett neu geschrieben.' : 'Der Grundteil wird in der neuen Länge neu erzählt. Deine Fortsetzungen bleiben erhalten.'}</p>
     ${s.plan && s.chapters.length < s.plan.chapters.length ? `<button class="list-btn" id="mMiss">${icon('sparkle')} Fehlende Kapitel schreiben (${s.plan.chapters.length - s.chapters.length})</button>` : ''}
+    <button class="list-btn" id="mRep">${icon('edit')} Wort im ganzen Buch ersetzen</button>
+    <button class="list-btn" id="mLex">${icon('mic')} Aussprache-Wörterbuch</button>
+    <button class="list-btn" id="mRestart">${icon('play')} Vorlesen von vorn beginnen</button>
     <button class="list-btn" id="mJump">${icon('book')} Inhaltsverzeichnis / zu Seite springen</button>
     <button class="list-btn" id="mSfx">${icon('sound')} Soundeffekte automatisch vorschlagen</button>
     <button class="list-btn" id="mImg">${icon('image')} Illustration an jeden Kapitelanfang</button>
@@ -546,6 +573,7 @@ function moreSheet() {
       } catch (e) { L.close(); toast(e.message, 5000); }
     });
     if ($('#mMiss', sh)) $('#mMiss', sh).onclick = async () => { closeSheet(); const n0 = s.chapters.length; await aiRun(s, (ui, signal) => writeMissing(s, ui, signal)); persist(); VIEWS.reader(`#ch${n0}`); };
+    $('#mRep', sh).onclick = () => { closeSheet(); setTimeout(replaceSheet, 300); }; $('#mLex', sh).onclick = () => { closeSheet(); setTimeout(lexSheet, 300); }; $('#mRestart', sh).onclick = () => { closeSheet(); setPos(s.id, null); if (BK) BK.flip.goTo(BK.L.chapterPage[0], false); startReading(0, 0); };
     $('#mJump', sh).onclick = () => { closeSheet(); setTimeout(jumpSheet, 300); };
     $('#mSfx', sh).onclick = () => { let n = 0; s.chapters.forEach((c) => c.paras.forEach((p) => { const t = p.text.toLowerCase(); p.sfx = p.sfx || []; for (const [k, ws] of Object.entries(SFX_WORDS)) if (p.sfx.length < 2 && !p.sfx.includes(k) && ws.some((w) => t.includes(w))) { p.sfx.push(k); n++; } })); persist(); closeSheet(); renderStory(); snd('magic'); toast(`${n} Soundeffekte passend gesetzt.`); };
     $('#mImg', sh).onclick = () => { s.chapters.forEach((c, i) => { if (!c.paras.some((p) => p.img)) c.paras[0].img = { genre: c.genres?.[0] || s.genres[0], seed: s.seed + 'k' + i, frame: s.design.frame, tone: s.design.tone }; }); persist(); closeSheet(); renderStory(); snd('magic'); };
@@ -554,6 +582,52 @@ function moreSheet() {
     $('#mTxt', sh).onclick = async () => { const txt = `${s.title}\n${s.author?.name ? 'von ' + s.author.name + '\n' : ''}\n` + s.chapters.map((c, i) => `Kapitel ${i + 1}: ${c.title}\n\n${c.paras.map((p) => p.text).join('\n\n')}`).join('\n\n\n'); await saveFile(s.title.replace(/\W+/g, '_') + '.txt', btoa(unescape(encodeURIComponent(txt))), 'text/plain'); };
     $('#mDel', sh).onclick = () => { if (confirm('Diese Geschichte wirklich löschen?')) { S.stories = S.stories.filter((x) => x.id !== s.id); saveStories(); closeSheet(); S.stack = []; go('home', null, false); } };
   });
+}
+
+/* ---------- Wort ersetzen & Aussprache ---------- */
+let undoRep = null;
+function replaceSheet() {
+  const s = story(); openSheet(`<h2>Wort im ganzen Buch ersetzen</h2><label class="f"><span>Falsch geschrieben</span><input class="inp" id="rF" autocapitalize="off" autocomplete="off" placeholder="z. B. Geradorf"></label><label class="f"><span>Richtig</span><input class="inp" id="rT" autocapitalize="off" autocomplete="off" placeholder="z. B. Gersdorf"></label>
+    <label class="row" style="margin:6px 0"><input type="checkbox" id="rW" checked> <span>Nur ganze Wörter</span></label><label class="row" style="margin:6px 0"><input type="checkbox" id="rC" checked> <span>Groß- und Kleinschreibung beachten</span></label>
+    <p id="rN" class="muted" style="font-size:13px;min-height:1.4em"></p><button class="btn gold block" id="rGo" disabled>Überall ersetzen</button>${undoRep?.id === s.id ? '<button class="btn ghost block" id="rU" style="margin-top:10px">Letztes Ersetzen rückgängig machen</button>' : ''}
+    <p class="muted" style="font-size:12px;margin-top:12px">Ersetzt im Text, in Titeln, bei den Figuren und im Klappentext. Klingt ein Wort nur falsch, nutze das Aussprache-Wörterbuch.</p>`, (sh) => {
+    const re = () => wordRx($('#rF', sh).value.trim(), $('#rW', sh).checked, $('#rC', sh).checked); const cnt = () => { const f = $('#rF', sh).value.trim(); const n = f ? countWord(s, re()) : 0; $('#rN', sh).textContent = f ? (n ? `${n}-mal gefunden.` : 'Kommt im Buch nicht vor.') : ''; $('#rGo', sh).disabled = !n || !$('#rT', sh).value.trim(); return n; };
+    ['rF', 'rT', 'rW', 'rC'].forEach((i) => ($('#' + i, sh).oninput = cnt));
+    $('#rGo', sh).onclick = () => { stopReading(); const n = cnt(); undoRep = { id: s.id, json: JSON.stringify(s) }; replaceWord(s, re(), $('#rT', sh).value.trim()); makeThumb(s); persist(); closeSheet(); VIEWS.reader(); snd('ok'); toast(`${n} Stellen ersetzt.`, 4000); };
+    if ($('#rU', sh)) $('#rU', sh).onclick = () => { stopReading(); const o = JSON.parse(undoRep.json); Object.keys(s).forEach((k) => delete s[k]); Object.assign(s, o); undoRep = null; persist(); closeSheet(); VIEWS.reader(); toast('Rückgängig gemacht.'); };
+  });
+}
+function lexSheet() {
+  const st = S.settings; st.lex = st.lex || []; const upd = () => { saveSettings(); SP.setLexicon(st.lex); };
+  openSheet(`<h2>Aussprache-Wörterbuch</h2><p class="muted" style="font-size:13px;margin-top:-6px">Spricht die Stimme ein Wort falsch, schreib hier, wie es klingen soll. Der Buchtext bleibt unverändert. Beispiel: „Chor“ klingt wie „Kohr“.</p>
+    <label class="f"><span>Wort im Buch</span><input class="inp" id="lW" autocapitalize="off" autocomplete="off"></label><label class="f"><span>Klingt wie</span><div class="row"><input class="inp grow" id="lS" autocapitalize="off" autocomplete="off"><button class="btn ghost small" id="lP" aria-label="Anhören">${icon('play')}</button></div></label><button class="btn block" id="lA">Merken</button><div id="lL" style="margin-top:14px"></div>`, (sh) => {
+    const hear = async (w) => { if (!w) return; stopReading(); AU.duckMusic(true); try { await SP.sample(`${w}. Da ist das Wort ${w} im Satz.`, st.sp.narrator, 'neutral', spCfg(), { onEnd: () => AU.duckMusic(false) }); } catch (e) { AU.duckMusic(false); toast(e.message, 5000); } };
+    const list = () => { $('#lL', sh).innerHTML = st.lex.map((e, i) => `<div class="castrow row"><span class="grow"><b style="display:inline">${esc(e.w)}</b> klingt wie ${esc(e.s)}</span><button class="btn ghost small" data-p="${i}" aria-label="Anhören">${icon('play')}</button><button class="btn ghost small" data-d="${i}" aria-label="Löschen">${icon('trash')}</button></div>`).join(''); $$('[data-p]', sh).forEach((b) => b.onclick = () => hear(st.lex[b.dataset.p].w)); $$('[data-d]', sh).forEach((b) => b.onclick = () => { st.lex.splice(b.dataset.d, 1); upd(); list(); }); };
+    $('#lP', sh).onclick = () => hear($('#lS', sh).value.trim() || $('#lW', sh).value.trim()); $('#lA', sh).onclick = () => { const w = $('#lW', sh).value.trim(), x = $('#lS', sh).value.trim(); if (!w || !x) return toast('Bitte beide Felder ausfüllen.'); st.lex = st.lex.filter((e) => e.w !== w); st.lex.unshift({ w, s: x }); upd(); $('#lW', sh).value = $('#lS', sh).value = ''; list(); snd('ok'); }; list();
+  });
+}
+
+/* ---------- Hörbuch speichern ---------- */
+function audiobookSheet(s) {
+  const c = S.settings.sp; const words = (i) => countWords(s.chapters[i].paras.map((p) => p.text).join(' ')); const mins = (n) => Math.max(1, Math.round(n / 125 / (c.rate / 0.94)));
+  openSheet(`<h2>Hörbuch speichern</h2><p class="muted" style="font-size:13px;margin-top:-6px">Mit denselben Sprechern und Rollen wie beim Vorlesen, als Tondatei (.m4a) für jeden Player. Musik ist nicht enthalten.</p>
+    <label class="f"><span>Dateiname</span><input class="inp" id="aN" value="${esc(safeName(s.title))}"></label><label class="f"><span>Umfang</span><select class="inp" id="aC"><option value="all">Ganzes Buch (etwa ${mins(s.chapters.reduce((a, _, i) => a + words(i), 0))} Minuten Hörzeit)</option>${s.chapters.map((x, i) => `<option value="${i}">Kapitel ${i + 1}: ${esc(x.title)} (etwa ${mins(words(i))} Min.)</option>`).join('')}</select></label>
+    ${c.engine === 'studio' ? '<p class="muted" style="font-size:12.5px">Studio-Sprecher: Jeder noch nicht gehörte Abschnitt verbraucht Gemini-Kontingent.</p>' : ''}<p class="muted" style="font-size:12.5px">Das Handy rechnet dabei eine Weile. Der Bildschirm darf aus sein. Im Kühlmodus (Klang › Sprecher) dauert es länger, bleibt aber kühler.</p><button class="btn gold block" id="aGo">${icon('sound')} Hörbuch erstellen</button>`, (sh) => {
+    $('#aGo', sh).onclick = () => { const v = $('#aC', sh).value; let n = safeName($('#aN', sh).value); if (v !== 'all') n += `_Kapitel_${+v + 1}`; closeSheet(); makeAudiobook(s, v === 'all' ? s.chapters.map((_, i) => i) : [+v], n); };
+  });
+}
+async function makeAudiobook(s, chs, base) {
+  if (S.settings.sp.engine === 'device') return toast('Handystimmen lassen sich nicht aufnehmen. Wähle unter Klang › Sprecher „Eingebaut“ oder „Studio“.', 6000);
+  stopReading(); AU.stopMusic(); const ac = new AbortController(); const ui = progressUI('Hörbuch wird aufgenommen …'); ui.onCancel(() => ac.abort()); SP.session(true, 'Hörbuch wird erstellt'); const nat = TTS.isNative(); const file = `hoerbuch_${Date.now()}.m4a`; const buf = []; let any = 0, err = null;
+  const mm = (x) => { x = Math.round(x); return x >= 3600 ? `${Math.floor(x / 3600)} Std. ${Math.round((x % 3600) / 60)} Min.` : x >= 90 ? `${Math.round(x / 60)} Min.` : `${x} Sek.`; };
+  try { if (nat) await SP.aac.begin(file);
+    const r = await SP.renderBook(s, chs, spCfg(), async (i16) => { any += i16.length; if (nat) await SP.aac.add(i16); else buf.push(i16); }, { signal: ac.signal, beforeChapter: async (c) => { ui.status(`Kapitel ${c + 1}: „${s.chapters[c].title}“`); await regieFor(s, c); }, onProgress: (f, i) => { ui.bar(f); ui.words(`${Math.round(f * 100)} % · ${mm(i.secs)} Ton fertig${f > 0.02 ? ` · noch etwa ${mm(i.left)}` : ''}`); ui.note(i.thermal >= 3 ? 'Gerät ist heiß – kurze Abkühlpause.' : i.thermal >= 2 ? 'Gerät ist warm – es geht gedrosselt weiter.' : ''); } });
+    if (!s.castv) { s.castv = r.castv; saveStories(); } } catch (e) { err = e; console.warn(e); }
+  let fin = null; if (nat) { try { fin = await SP.aac.end(); } catch (e) { err = err || e; } } SP.session(false); ui.close();
+  if (err && err.name !== 'AbortError') { snd('error'); toast(err.message || 'Hörbuch fehlgeschlagen', 7000); } if (any < 44100 * 3) return;
+  if (err) { const ok = await new Promise((res) => openSheet(`<h2>Aufnahme unterbrochen</h2><p>${mm(any / 44100)} sind fertig. Möchtest du diesen Teil speichern?</p><div class="row"><button class="btn ghost grow" id="hN">Verwerfen</button><button class="btn gold grow" id="hY">Teil speichern</button></div>`, (sh) => { $('#hN', sh).onclick = () => { closeSheet(); res(false); }; $('#hY', sh).onclick = () => { closeSheet(); res(true); }; })); if (!ok) return; base += '_Teil'; } else snd('done');
+  if (nat) { try { const r = await TTS.saveCached(fin.path, base + '.m4a', 'audio/mp4'); toast(r?.cancelled ? 'Speichern abgebrochen.' : `✔ Gespeichert: ${r.name} (${mm(fin.seconds)}, ${(fin.bytes / 1048576).toFixed(0)} MB)`, 6000); } catch (e) { toast(e.message, 6000); } }
+  else { const n = buf.reduce((a, b) => a + b.length, 0); const h = new DataView(new ArrayBuffer(44)); const w = (o, t) => [...t].forEach((x, i) => h.setUint8(o + i, x.charCodeAt(0))); w(0, 'RIFF'); h.setUint32(4, 36 + n * 2, true); w(8, 'WAVEfmt '); h.setUint32(16, 16, true); h.setUint16(20, 1, true); h.setUint16(22, 1, true); h.setUint32(24, 44100, true); h.setUint32(28, 88200, true); h.setUint16(32, 2, true); h.setUint16(34, 16, true); w(36, 'data'); h.setUint32(40, n * 2, true); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([h, ...buf], { type: 'audio/wav' })); a.download = base + '.wav'; a.click(); }
 }
 
 /* ---------- Musik & Vorlese-Einstellungen ---------- */
@@ -591,12 +665,16 @@ async function musicSheet(start = 'v') {
         <label class="row" style="margin:4px 0 12px"><input type="checkbox" id="spM" ${c.moods ? 'checked' : ''}> <span>Mit Gefühl sprechen (flüstern, rufen, trauern, lachen …)</span></label>
         ${c.engine === 'mb' ? range('spX', 'Stärke des Ausdrucks', 0.3, 1.5, 0.05, c.expr, pct) : ''}${range('spS', 'Sprechtempo', 0.7, 1.25, 0.01, c.rate, (v) => v.toFixed(2) + '×')}${range('spP', 'Pausenlänge', 0.4, 2, 0.05, c.pause, pct)}
         <label class="row" style="margin:4px 0"><input type="checkbox" id="spF" ${c.autoFlip ? 'checked' : ''}> <span>Buch blättert beim Vorlesen mit</span></label><label class="row" style="margin:4px 0"><input type="checkbox" id="spFs" ${c.flipSound ? 'checked' : ''}> <span>Papiergeräusch beim Mitblättern</span></label>
+        <label class="row" style="margin:4px 0"><input type="checkbox" id="spSc" ${c.screen !== false ? 'checked' : ''}> <span>Bildschirm beim Vorlesen anlassen (aus spart Akku und Wärme, gelesen wird trotzdem weiter)</span></label>
+        ${c.engine === 'mb' ? `<div class="sec-title">Wärme und Leistung</div><div class="seg" id="spH">${[['cool', 'Kühl'], ['auto', 'Automatik'], ['power', 'Beste Güte']].map(([k, n]) => `<button data-k="${k}" class="${c.heat === k ? 'on' : ''}">${n}</button>`).join('')}</div><p class="muted" style="font-size:12px">„Kühl“ rechnet sparsam mit Pausen. „Automatik“ drosselt, sobald das Handy warm wird.</p>` : ''}
+        ${st.ai.provider !== 'off' ? `<label class="row" style="margin:4px 0"><input type="checkbox" id="spA" ${c.autoRegie ? 'checked' : ''}> <span>KI bestimmt vor jedem neuen Kapitel, wer spricht (einmalig, kleiner KI-Aufruf)</span></label>` : ''}
+        <button class="list-btn" id="spL">${icon('mic')} Aussprache-Wörterbuch</button>
         ${c.engine === 'studio' ? `<label class="f" style="margin-top:12px"><span>Studio-Qualität</span><select class="inp" id="spQ">${SP.STUDIO_MODELS.map(([k, n]) => `<option value="${k}" ${k === c.studioModel ? 'selected' : ''}>${n}</option>`).join('')}</select></label><button class="btn ghost small" id="spC">Gespeicherte Aufnahmen löschen</button>` : ''}
         <div class="sec-title">Besetzung dieses Buchs</div>${cast.map((x, i) => `<div class="castrow"><b>${esc(x.name)}</b><div class="row"><select class="inp" data-cg="${i}" style="width:92px" aria-label="Geschlecht"><option value="f" ${x.g === 'f' ? 'selected' : ''}>Frau</option><option value="m" ${x.g === 'm' ? 'selected' : ''}>Mann</option></select><select class="inp grow" data-cv="${i}" aria-label="Stimme">${opts(x.g, x.v)}</select><button class="btn ghost small" data-ct="${i}" aria-label="Anhören">${icon('play')}</button></div></div>`).join('') || '<p class="muted">Keine Figuren erkannt.</p>'}
         ${st.ai.provider !== 'off' ? `<button class="btn block" id="spG" style="margin-top:12px">${icon('sparkle')} Rollen und Gefühle mit KI genau bestimmen</button><p class="muted" style="font-size:12px">Die KI liest das Buch und legt für jede wörtliche Rede fest, wer spricht und wie.${s.chapters.every((x) => x.regie) ? ' <b>Für dieses Buch erledigt.</b>' : ''}</p>` : ''}`;
       setE(); const sv = () => { saveSettings(); }; const chk = (id, k) => ($(id, body).onchange = (e) => { c[k] = e.target.checked; sv(); });
       const test = async (v, txt, m) => { stopReading(); AU.duckMusic(true); try { await SP.sample(txt, v, m, spCfg(), { onEnd: () => AU.duckMusic(false) }); } catch (e) { AU.duckMusic(false); if (e.name !== 'AbortError') toast(e.message, 6000); } };
-      $('#spN', body).onchange = (e) => { c.narrator = e.target.value; sv(); showSp(); }; chk('#spR', 'roles'); chk('#spM', 'moods'); chk('#spF', 'autoFlip'); chk('#spFs', 'flipSound');
+      $('#spN', body).onchange = (e) => { c.narrator = e.target.value; sv(); showSp(); }; chk('#spR', 'roles'); chk('#spM', 'moods'); chk('#spF', 'autoFlip'); chk('#spSc', 'screen'); if ($('#spA', body)) chk('#spA', 'autoRegie'); $$('#spH button', body).forEach((b) => b.onclick = () => { c.heat = b.dataset.k; sv(); $$('#spH button', body).forEach((x) => x.classList.toggle('on', x === b)); }); $('#spL', body).onclick = () => { closeSheet(); setTimeout(lexSheet, 300); }; chk('#spFs', 'flipSound');
       $('#spT', body).onclick = () => test(c.narrator, 'Der Wind strich leise durch die Gassen, und irgendwo schlug eine Tür. Niemand ahnte, dass diese Nacht alles verändern würde.', 'neutral');
       if (c.engine === 'mb') bindRange(body, 'spX', (v) => { c.expr = v; sv(); }, pct); bindRange(body, 'spS', (v) => { c.rate = v; sv(); }, (v) => v.toFixed(2) + '×'); bindRange(body, 'spP', (v) => { c.pause = v; sv(); }, pct);
       if ($('#spQ', body)) { $('#spQ', body).onchange = (e) => { c.studioModel = e.target.value; sv(); }; $('#spC', body).onclick = async () => { await SP.clearCache(); toast('Aufnahmen gelöscht.'); }; }
@@ -728,7 +806,7 @@ async function genExtras(s, useAI, what) {
 const FORMATS = [
   { id: 'pdf', name: 'PDF-Buch', desc: 'Gesetztes Buch im A5-Format – zum Lesen, Drucken, Versenden', ext: 'pdf', mime: 'application/pdf', icon: 'book' },
   { id: 'epub', name: 'E-Book (EPUB)', desc: 'Für E-Book-Reader, Google Play Bücher, Apple Books', ext: 'epub', mime: 'application/epub+zip', icon: 'book' },
-  { id: 'mbyou', name: 'MB-You-Hörbuch', desc: 'Läuft in jedem Handy-Browser: Umblättern, Vorlesen, Musik – in MB You wieder importierbar', ext: 'mbyou.html', mime: 'text/html', icon: 'play' },
+  { id: 'mbyou', name: 'MB-You-Buch', desc: 'Läuft in jedem Handy-Browser: Umblättern, Vorlesen, Musik – in MB You wieder importierbar', ext: 'mbyou.html', mime: 'text/html', icon: 'play' },
   { id: 'txt', name: 'Reiner Text', desc: 'Nur der Text (.txt)', ext: 'txt', mime: 'text/plain', icon: 'edit' },
   { id: 'cover', name: 'Cover als Bild', desc: 'JPG in hoher Auflösung', ext: 'jpg', mime: 'image/jpeg', icon: 'image' },
   { id: 'back', name: 'Rückseite als Bild', desc: 'JPG mit Klappentext und Vita', ext: 'jpg', mime: 'image/jpeg', icon: 'image' },
@@ -764,7 +842,9 @@ function exportSheet(s) {
   openSheet(`<h2>Speichern & Exportieren</h2><p class="muted" style="margin-top:-6px;font-size:13px">„${esc(s.title)}“ – wähle Dateiname und Format. ${TTS.isNative() ? 'Danach öffnet sich der Android-Dialog, in dem du den Speicherort (z. B. Downloads oder Dokumente) wählst.' : ''}</p>
     <label class="f"><span>Dateiname</span><input class="inp" id="xName" value="${esc(safeName(s.title))}"></label>
     <div class="seg" id="xMode" style="margin-bottom:12px"><button data-k="save" class="on">${icon('save')} Auf Gerät speichern</button><button data-k="share">${icon('share')} Teilen</button></div>
+    <button class="list-btn" id="xAudio">${icon('sound')}<span class="grow"><b>Hörbuch zum Anhören</b> <small class="muted">.m4a</small><br><small class="muted">Tondatei mit den Vorlesestimmen, ganzes Buch oder einzelne Kapitel</small></span></button>
     ${FORMATS.map((f) => `<button class="list-btn" data-f="${f.id}">${icon(f.icon)}<span class="grow"><b>${f.name}</b> <small class="muted">.${f.ext}</small><br><small class="muted">${f.desc}</small></span></button>`).join('')}`, (sh) => {
+    $('#xAudio', sh).onclick = () => { closeSheet(); setTimeout(() => audiobookSheet(s), 300); };
     let mode = 'save'; $$('#xMode button', sh).forEach((b) => b.onclick = () => { mode = b.dataset.k; $$('#xMode button', sh).forEach((x) => x.classList.toggle('on', x === b)); });
     $$('[data-f]', sh).forEach((b) => b.onclick = async () => {
       const f = FORMATS.find((x) => x.id === b.dataset.f); let base = safeName($('#xName', sh).value); if (f.id === 'cover') base += '_Cover'; if (f.id === 'back') base += '_Rueckseite';
@@ -847,15 +927,17 @@ VIEWS.about = () => {
 /* ---------------- Start ---------------- */
 let started = false;
 async function boot() {
-  const start = () => { if (started) return; started = true; window.__mbStarted = true; document.getElementById('splash')?.remove(); $('#app').classList.remove('hidden'); try { go('home', null, false); } catch (e) { showFatal(e); } };
+  const crash = load('mbyou.reading', null); const back2 = crash && Date.now() - crash.t < 45000 && S.stories.some((x) => x.id === crash.id); SP.onControl((e) => { if (e.what === 'pause' && S.reading) stopReading(); });
+  const start = () => { if (started) return; started = true; window.__mbStarted = true; document.getElementById('splash')?.remove(); $('#app').classList.remove('hidden'); try { go('home', null, false); if (back2) { S.cur = crash.id; go('reader'); setTimeout(() => { if (!S.reading) resumeReading(); }, 900); } } catch (e) { showFatal(e); } };
   setTimeout(start, 7000); // Sicherheitsnetz
-  try { await bootInner(start); } catch (e) { console.error(e); start(); }
+  try { await bootInner(start, back2); } catch (e) { console.error(e); start(); }
 }
 function showFatal(e) { const d = document.createElement('pre'); d.style.cssText = 'position:fixed;left:8px;right:8px;bottom:8px;z-index:999;background:#300;color:#fdd;padding:10px;border-radius:8px;white-space:pre-wrap;font:12px monospace'; d.textContent = 'Fehler: ' + (e && (e.stack || e.message) || e); document.body.appendChild(d); }
-async function bootInner(start) {
+async function bootInner(start, quick) {
   applyTheme(); matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => S.settings.theme === 'system' && applyTheme());
   AU.setVolumes(S.settings);
   if (isNative) { try { plugin('App').addListener('backButton', back); } catch (e) {} if (S.settings.tts.engine) TTS.setEngine(S.settings.tts.engine).catch(() => {}); }
+  if (quick) { AU.initAudio(); return start(); }
   try { AU.setVolumes(S.settings); } catch (e) {}
   try { await Promise.race([Promise.all(['700 40px "Cinzel Decorative"', '40px "Great Vibes"', '40px "Cinzel"', '40px "Inter"'].map((f) => document.fonts.load(f))), pause(1500)]); } catch (e) {}
   AU.initAudio();

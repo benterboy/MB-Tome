@@ -32,6 +32,21 @@ const year = (n) => (n >= 1100 && n < 2000 ? num(Math.floor(n / 100)) + 'hundert
 const ordinal = (n, end) => { const s = { 1: 'erst', 3: 'dritt', 7: 'siebt', 8: 'acht' }[n] || (n < 20 ? num(n) + 't' : num(n) + 'st'); return s + end; };
 const MON = 'Januar|Februar|März|April|Mai|Juni|Juli|August|September|Oktober|November|Dezember|Jahrhundert|Stock|Kapitel|Tag|Mal|Etage|Klasse|Geburtstag';
 const ABK = [[/\bz\.\s?B\./g, 'zum Beispiel'], [/\bd\.\s?h\./g, 'das heißt'], [/\bu\.\s?a\./g, 'unter anderem'], [/\busw\./g, 'und so weiter'], [/\bbzw\./g, 'beziehungsweise'], [/\bca\./g, 'circa'], [/\bevtl\./g, 'eventuell'], [/\bggf\./g, 'gegebenenfalls'], [/\bDr\./g, 'Doktor'], [/\bProf\./g, 'Professor'], [/\bNr\./g, 'Nummer'], [/\bHr\./g, 'Herr'], [/\bFr\.(?=\s[A-ZÄÖÜ])/g, 'Frau'], [/\bSt\.(?=\s?[A-ZÄÖÜ])/g, 'Sankt'], [/Str\.(?=\s|$)/g, 'Straße'], [/str\.(?=\s|$)/g, 'straße']];
+// Lautschrift für Wörter, die das Stimmmodell falsch liest (mit Vergleichsaufnahmen geprüft). Wirkt nur auf den Ton, nie auf den Text.
+export const RESPELL = [
+  [/\bMichael(s?)\b/g, 'Micha-ehl$1'], [/\bMichaela(s?)\b/g, 'Micha-ehla$1'], [/\bRaphael(s?)\b/g, 'Rafa-ehl$1'], [/\bRafael(s?)\b/g, 'Rafa-ehl$1'],
+  [/\bChamäleon/g, 'Kamähleon'], [/\bchamäleon/g, 'kamähleon'], [/\bChor(?=s?\b|es\b|gesang|leiter|probe|sänger)/g, 'Kohr'], [/\bChöre/g, 'Köhre'],
+  [/(\b|[a-zäöüß])([Cc])harakter/g, (m, a, c) => a + (c === 'C' ? 'K' : 'k') + 'arakter'], [/\bChao(s|t)/g, 'Kao$1'], [/\bchaot/g, 'kaot'], [/\bChroni/g, 'Kroni'], [/\bchroni/g, 'kroni'], [/\bChrist(?!oph)/g, 'Krist'], [/\bchrist/g, 'krist'], [/\bChristoph/g, 'Kristof'], [/\bChrom/g, 'Krom'], [/\bChlor/g, 'Klor'], [/\bCholesterin/g, 'Kolesterin'], [/\bChemnitz/g, 'Kemnitz'],
+  [/rchester/g, 'rkester'], [/\bMelanchol/g, 'Melankol'], [/\bmelanchol/g, 'melankol'],
+  [/\bLavendel/g, 'Lawenndel'], [/\blavendel/g, 'lawenndel'], [/([a-zäöüß]{3,})lavendel/g, '$1-Lawenndel'],
+];
+// Fuge vor Vokal hörbar machen: Kräuter|aroma
+const FUGE = /([a-zäöüß]{3,})(aroma|aromen|aromas)\b/g;
+const rx = (w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+let LEX = [];
+/** Eigenes Aussprache-Wörterbuch: [{w:'Gersdorf', s:'Gerstorf'}] */
+export function setLexicon(l) { LEX = (l || []).filter((e) => e.w && e.s).map((e) => [new RegExp(`(?<![A-Za-zÄÖÜäöüß])${rx(e.w)}(?![A-Za-zÄÖÜäöüß])`, 'g'), e.s]); }
+function respell(t) { LEX.forEach(([a, b]) => { t = t.replace(a, () => b); }); RESPELL.forEach(([a, b]) => { t = t.replace(a, b); }); return t.replace(FUGE, (m, a, b) => `${a} ${b[0].toUpperCase()}${b.slice(1)}`); }
 /** Text so aufbereiten, dass er deutlich und richtig ausgesprochen wird. */
 export function pronounce(t) {
   t = String(t).replace(/\s+/g, ' ').replace(/[„“”"»«‚‘›‹]/g, '').replace(/[*_#~^|<>\[\]{}\\]/g, ' ');
@@ -50,6 +65,7 @@ export function pronounce(t) {
   t = t.replace(/\s*[–—]\s*|\s-\s/g, ', ').replace(/\s*(?:…|\.{2,})\s*(?=[a-zäöü])/g, ', ').replace(/…|\.{2,}/g, '.').replace(/[()]/g, ', ').replace(/;/g, ',')
     .replace(/([!?])[\s!?.]+(?=\s|$)/g, '$1').replace(/\s+([,.!?:])/g, '$1').replace(/,(?:\s*,)+/g, ',').replace(/,\s*([.!?:])/g, '$1').replace(/([.!?:]),/g, '$1').replace(/^[\s,.:;!?]+/, '').replace(/\s+/g, ' ').trim();
   if (!/[a-zäöüß0-9]/i.test(t)) return '';
+  t = respell(t.replace(/(^|[\s(])['‘’`´]+/g, '$1').replace(/['‘’`´]+(?=[\s,.!?:]|$)/g, ''));
   if (/[,:]$/.test(t)) t = t.slice(0, -1) + (/:$/.test(t) ? '.' : ','); else if (!/[.!?]$/.test(t)) t += ',';
   return t;
 }
@@ -78,8 +94,8 @@ export function sentences(t, max = 230, min = 22) {
 }
 
 /* ===================== Wer ist wer? ===================== */
-const F_NAMES = 'Anna,Lena,Mira,Clara,Klara,Sophie,Sofia,Elif,Johanna,Nora,Amelie,Ida,Greta,Luisa,Marlene,Maria,Marie,Emma,Mia,Hanna,Hannah,Lea,Laura,Julia,Lisa,Sarah,Sara,Katharina,Katrin,Kathrin,Eva,Helga,Ingrid,Renate,Monika,Petra,Sabine,Susanne,Claudia,Andrea,Birgit,Heike,Silke,Nicole,Melanie,Stefanie,Sandra,Nadine,Tanja,Martina,Gabriele,Ursula,Gisela,Elisabeth,Margarete,Charlotte,Mathilda,Frieda,Paula,Leonie,Zoe,Zoey,Isabelle,Isabel,Carla,Vanessa,Morgana,Grimelda,Alina,Lara,Jana,Jasmin,Theresa,Helena,Elena,Elsa,Ella,Lina,Lilly,Lily,Lucy,Luna,Magdalena,Rosa,Ruth,Edith,Hilde,Hildegard,Gerda,Erika,Brigitte,Karin,Kerstin,Anja,Antje,Britta,Dagmar,Doris,Ines,Iris,Judith,Miriam,Agnes,Marta,Martha,Beatrix,Beatrice,Alice,Rebecca,Ronja,Svenja,Merle,Wiebke,Aylin,Leyla,Fatima,Freya,Ingeborg,Carmen,Vera,Viktoria,Victoria,Valerie,Yvonne,Franziska,Friederike,Henriette,Antonia,Josephine,Pauline,Romy,Selma,Tilda,Thea,Stella,Jule,Kim,Sina,Tina,Bettina,Christina,Christine,Christa,Cornelia,Irene,Irina,Olga,Natascha,Nina,Mona,Ramona,Diana,Daniela,Michaela,Simone,Sonja,Sigrid'.split(',');
-const M_NAMES = 'Jonas,Felix,Leon,Emil,Anton,Paul,Theo,Karl,Carl,Matteo,Viktor,Victor,Julian,Konrad,Michael,Thomas,Andreas,Stefan,Stephan,Peter,Klaus,Wolfgang,Hans,Jürgen,Frank,Uwe,Bernd,Martin,Markus,Matthias,Christian,Daniel,Alexander,Tobias,Sebastian,Jan,Tim,Tom,Ben,Lukas,Lucas,Luca,Noah,Finn,Elias,Louis,Luis,Maximilian,Max,Moritz,Oskar,Henry,Heinrich,Friedrich,Fritz,Otto,Wilhelm,Ernst,Walter,Werner,Günter,Günther,Horst,Dieter,Manfred,Helmut,Gerhard,Rolf,Ralf,Jörg,Holger,Torsten,Thorsten,Sven,Lars,Nils,Niklas,Philipp,Simon,David,Johannes,Johann,Jakob,Jacob,Josef,Joseph,Georg,Ludwig,Hugo,Arthur,Artur,Silas,Rocky,Bruno,Kurt,Erik,Eric,Erich,Dirk,Heiko,Heinz,Hermann,Herbert,Hubert,Ingo,Jens,Joachim,Kai,Kevin,Marcel,Marco,Marius,Mario,Mark,Marc,Norbert,Oliver,Olaf,Patrick,Rainer,René,Richard,Robert,Robin,Roland,Rudolf,Samuel,Siegfried,Steffen,Till,Timo,Ulrich,Udo,Vincent,Volker,Adrian,Albert,Alfred,Benjamin,Benedikt,Björn,Christoph,Christopher,Dominik,Edgar,Eduard,Fabian,Florian,Franz,Gabriel,Gregor,Gustav,Jonathan,Justus,Kilian,Leo,Leopold,Linus,Lorenz,Mats,Mathis,Nico,Nikolai,Pascal,Raphael,Rafael,Roman,Ruben,Theodor,Valentin,Xaver,Ali,Mehmet,Mustafa,Emre,Ahmed,Omar'.split(',');
+const F_NAMES = 'Anna,Lena,Mira,Clara,Klara,Sophie,Sofia,Elif,Johanna,Nora,Amelie,Ida,Greta,Luisa,Marlene,Maria,Marie,Emma,Mia,Hanna,Hannah,Lea,Laura,Julia,Lisa,Sarah,Sara,Katharina,Katrin,Kathrin,Eva,Helga,Ingrid,Renate,Monika,Petra,Sabine,Susanne,Claudia,Andrea,Birgit,Heike,Silke,Nicole,Melanie,Stefanie,Sandra,Nadine,Tanja,Martina,Gabriele,Ursula,Gisela,Elisabeth,Margarete,Charlotte,Mathilda,Frieda,Paula,Leonie,Zoe,Zoey,Isabelle,Isabel,Carla,Vanessa,Morgana,Grimelda,Alina,Lara,Jana,Jasmin,Theresa,Helena,Elena,Elsa,Ella,Lina,Lilly,Lily,Lucy,Luna,Magdalena,Rosa,Ruth,Edith,Hilde,Hildegard,Gerda,Erika,Brigitte,Karin,Kerstin,Anja,Antje,Britta,Dagmar,Doris,Ines,Iris,Judith,Miriam,Agnes,Marta,Martha,Beatrix,Beatrice,Alice,Rebecca,Ronja,Svenja,Merle,Wiebke,Bibi,Bibbi,Mimi,Lilli,Lili,Conny,Uschi,Gabi,Steffi,Susi,Heidi,Trudi,Moni,Rosi,Evi,Fanny,Emily,Emely,Amy,Betty,Molly,Polly,Nelly,Kelly,Jenny,Lucie,Sophia,Emilia,Annika,Annette,Beate,Barbara,Bianca,Carina,Karina,Carolin,Caroline,Denise,Elke,Elli,Finja,Gundula,Hedwig,Janina,Jessica,Jacqueline,Karla,Käthe,Larissa,Linda,Lotte,Louisa,Luise,Madeleine,Manuela,Margit,Marion,Marlies,Meike,Maike,Mareike,Nele,Patricia,Regina,Roswitha,Sabrina,Saskia,Silvia,Sylvia,Tamara,Ulrike,Ute,Verena,Waltraud,Zara,Aylin,Leyla,Fatima,Freya,Ingeborg,Carmen,Vera,Viktoria,Victoria,Valerie,Yvonne,Franziska,Friederike,Henriette,Antonia,Josephine,Pauline,Romy,Selma,Tilda,Thea,Stella,Jule,Kim,Sina,Tina,Bettina,Christina,Christine,Christa,Cornelia,Irene,Irina,Olga,Natascha,Nina,Mona,Ramona,Diana,Daniela,Michaela,Simone,Sonja,Sigrid'.split(',');
+const M_NAMES = 'Jonas,Felix,Leon,Emil,Anton,Paul,Theo,Karl,Carl,Matteo,Viktor,Victor,Julian,Konrad,Michael,Thomas,Andreas,Stefan,Stephan,Peter,Klaus,Wolfgang,Hans,Jürgen,Frank,Uwe,Bernd,Martin,Markus,Matthias,Christian,Daniel,Alexander,Tobias,Sebastian,Jan,Tim,Tom,Ben,Lukas,Lucas,Luca,Noah,Finn,Elias,Louis,Luis,Maximilian,Max,Moritz,Oskar,Henry,Heinrich,Friedrich,Fritz,Otto,Wilhelm,Ernst,Walter,Werner,Günter,Günther,Horst,Dieter,Manfred,Helmut,Gerhard,Rolf,Ralf,Jörg,Holger,Torsten,Thorsten,Sven,Lars,Nils,Niklas,Philipp,Simon,David,Johannes,Johann,Jakob,Jacob,Josef,Joseph,Georg,Ludwig,Hugo,Arthur,Artur,Silas,Rocky,Bruno,Kurt,Erik,Eric,Erich,Dirk,Heiko,Heinz,Hermann,Herbert,Hubert,Ingo,Jens,Joachim,Kai,Kevin,Marcel,Marco,Marius,Mario,Mark,Marc,Norbert,Oliver,Olaf,Patrick,Rainer,René,Richard,Robert,Robin,Roland,Rudolf,Samuel,Siegfried,Steffen,Till,Timo,Ulrich,Udo,Vincent,Volker,Adrian,Albert,Alfred,Benjamin,Benedikt,Björn,Christoph,Christopher,Dominik,Edgar,Eduard,Fabian,Florian,Franz,Gabriel,Gregor,Gustav,Jonathan,Justus,Kilian,Leo,Leopold,Linus,Lorenz,Mats,Mathis,Nico,Nikolai,Pascal,Raphael,Rafael,Roman,Ruben,Theodor,Valentin,Xaver,Flo,Florian,Basti,Toni,Willi,Willy,Rudi,Uli,Hansi,Michi,Micha,Andi,Charly,Harry,Teddy,Freddy,Jimmy,Johnny,Achim,Arne,Arno,Axel,Bastian,Bert,Bernhard,Boris,Burkhard,Carsten,Karsten,Claus,Constantin,Konstantin,Detlef,Egon,Emanuel,Enrico,Erwin,Eugen,Falk,Ferdinand,Gerd,Gottfried,Hannes,Harald,Hartmut,Hendrik,Henrik,Henning,Ignaz,Jannik,Jannis,Joschua,Joshua,Julius,Jim,Jack,John,Lennard,Lennart,Levi,Lothar,Magnus,Malte,Manuel,Marvin,Maurice,Milan,Mika,Nikolaus,Ole,Pepe,Pierre,Raimund,Reinhard,Reinhold,Rico,Rüdiger,Sascha,Severin,Sönke,Tilo,Thilo,Tristan,Urs,Veit,Waldemar,Wilfried,Winfried,Yannick,Ali,Mehmet,Mustafa,Emre,Ahmed,Omar'.split(',');
 const FS = new Set(F_NAMES), MS = new Set(M_NAMES);
 const F_ROLE = /(mutter|mama|oma|großmutter|tante|schwester|tochter|frau|fräulein|dame|mädchen|königin|prinzessin|hexe|fee|nichte|enkelin|witwe|braut|freundin|gräfin|baronin|göttin|nonne|magd|elfe|elfin|ärztin|[a-zäöüß]{3,}in)$/i;
 const M_ROLE = /(vater|papa|opa|großvater|onkel|bruder|sohn|mann|herr|junge|könig|prinz|zauberer|magier|neffe|enkel|witwer|bräutigam|freund|graf|baron|ritter|kapitän|kommissar|arzt|doktor|professor|polizist|wächter|wirt|bauer|förster|händler|fremde|fremder|alte|alter|riese|zwerg|teufel|geist|mönch|priester|pfarrer|lehrer|soldat|general|butler|diener|kellner|fahrer|anwalt|richter|direktor|chef|kunde|gast|bote|dieb|räuber|pirat|seemann|matrose|cowboy|sheriff|drache|wolf|fuchs|rabe|hund|kater|roboter|androide)$/i;
@@ -88,25 +104,41 @@ export function nameGender(n) { const w = String(n || '').trim().split(/\s+/); f
 function descGender(d) { d = ' ' + String(d || '') + ' '; const f = (d.match(/\b(sie|ihre?[nmrs]?|Frau|Mutter|Schwester|Tochter|Freundin|weiblich|Mädchen|[A-ZÄÖÜ][a-zäöüß]{3,}in)\b/g) || []).length, m = (d.match(/\b(er|seine?[nmrs]?|ihm|Mann|Vater|Bruder|Sohn|männlich|Junge|Kapitän|Seemann)\b/g) || []).length; return f > m ? 'f' : m > f ? 'm' : null; }
 const nounGender = (art, noun) => { if (/^(Mädchen|Fräulein|Frau)$/i.test(noun)) return 'f'; if (/^(der|ein|sein|mein|ihr|dein)$/i.test(art) && !F_ROLE.test(noun)) return 'm'; if (/^(die|eine|seine|meine|ihre|deine)$/i.test(art)) return 'f'; return F_ROLE.test(noun) ? 'f' : M_ROLE.test(noun) ? 'm' : null; };
 
-/** Besetzung: Figuren mit Geschlecht und fester Stimme. story.voices = eigene Wahl {Name: {v, g}} */
+// Geschlecht eines unbekannten Namens aus dem Text ableiten: Womit wird er danach aufgegriffen – „er/sein“ oder „sie/ihr“?
+function evidence(paras, name) {
+  let m = 0, f = 0; const re = new RegExp(`\\b${rx(name)}\\b`, 'g');
+  for (const t of paras) for (const h of t.matchAll(re)) { const pre = t.slice(Math.max(0, h.index - 14), h.index); if (/\b(Frau|Tante|Oma|Schwester|die (kleine|junge|alte))\s$/.test(pre)) f += 3; if (/\b(Herr|Onkel|Opa|Bruder|der (kleine|junge|alte))\s$/.test(pre)) m += 3;
+    const nx = t.slice(h.index + name.length, h.index + name.length + 130).replace(Q, ' ').split(/\b[A-ZÄÖÜ][a-zäöü]+\b(?=\s(?:sagte|rief|fragte|und|nahm|ging))/)[0]; const g = nx.match(/\b(er|sein|seine[nmrs]?|ihm|ihn|Er|Sein|Seine)\b|\b(sie|ihre?[nmrs]?|Sie|Ihre?)\b/); if (g) g[1] ? m++ : f++; }
+  return m + f < 1 ? null : m > f ? 'm' : f > m ? 'f' : null;
+}
+/** Alle sprechenden Figuren des Buches finden (Name + Redeverb, Stichwort „Ich bin …“). */
+export function speakers(paras) {
+  const cnt = {}; const hit = (n) => { if (n && !NOT_NAME.has(n) && !/(te|ten|en)$/.test(n) | (FS.has(n) || MS.has(n))) cnt[n] = (cnt[n] || 0) + 1; }; const a = new RegExp(`\\b(?:${VERB})\\s(?:sich\\s)?(${W})\\b`, 'g'), b = new RegExp(`(?:^|[.!?“”"«]\\s?)(${W})\\s(?:${VERB})\\b`, 'g');
+  for (const t of paras) { const n = t.replace(Q, (q) => '“' + ' '.repeat(Math.max(0, q.length - 2)) + '“'); for (const h of n.matchAll(a)) hit(h[1]); for (const h of n.matchAll(b)) hit(h[1]); (t.match(/\b[A-ZÄÖÜ][a-zäöüß]{2,}\b/g) || []).forEach((w) => { if (FS.has(w) || MS.has(w)) cnt[w] = (cnt[w] || 0) + 0.5; }); }
+  return cnt;
+}
+/** Besetzung: Figuren mit Geschlecht und fester Stimme – einmal festgelegt, bleibt sie für das ganze Buch (story.castv).
+ *  story.voices = eigene Wahl {Name: {v, g}} hat immer Vorrang. */
 export function buildCast(story, narrator = 'm5') {
-  const C = new Map(); const add = (name, g, d = '', role = '') => { name = String(name || '').replace(/\(.*?\)|[„“"]/g, '').trim(); if (!name || name.length > 40) return null; if (!C.has(name)) C.set(name, { name, g: g || null, desc: d, role, n: 0 }); const c = C.get(name); if (!c.g && g) c.g = g; return c; };
-  const h = story.hero || {}; if (h.name) add(h.name, h.gender === 'm' ? 'm' : 'f', h.age ? h.age + ' Jahre' : '', 'Hauptfigur');
-  (story.plan?.characters || []).forEach((c) => { const hero = h.name && String(c.name || '').split(/\s+/).includes(h.name.split(/\s+/)[0]); if (hero) { const e = C.get(h.name.trim()); if (e) { e.alias = c.name; return; } } add(c.name, /^[mf]$/.test(c.gender) ? c.gender : nameGender(c.name) || descGender(`${c.role} ${c.description}`), c.description || '', c.role || ''); });
-  (story.chapters || []).forEach((ch) => (ch.regie?.list || []).forEach((r) => r.who && add(r.who, r.g)));
-  // Bekannte Vornamen im Text, die mehrfach vorkommen
-  const cnt = {}; (story.chapters || []).forEach((ch) => ch.paras.forEach((p) => (p.text.match(/\b[A-ZÄÖÜ][a-zäöüß]{2,}\b/g) || []).forEach((w) => { if (FS.has(w) || MS.has(w)) cnt[w] = (cnt[w] || 0) + 1; })));
-  Object.entries(cnt).filter(([w, n]) => n >= 2 && ![...C.values()].some((c) => `${c.name} ${c.alias || ''}`.split(/\s+/).includes(w))).forEach(([w]) => add(w, FS.has(w) ? 'f' : 'm'));
+  const C = new Map(); const has = (w) => [...C.values()].find((c) => c.name === w || `${c.name} ${c.alias || ''}`.split(/\s+/).includes(w));
+  const add = (name, g, d = '', role = '') => { name = String(name || '').replace(/\(.*?\)|[„“"]/g, '').trim(); if (!name || name.length > 40) return null; if (!C.has(name)) C.set(name, { name, g: g || null, desc: d, role, n: 0 }); const c = C.get(name); if (!c.g && g) c.g = g; return c; };
+  const paras = (story.chapters || []).flatMap((ch) => ch.paras.map((p) => clean(p.text))); const h = story.hero || {}; if (h.name) add(h.name, h.gender === 'm' ? 'm' : 'f', h.age ? h.age + ' Jahre' : '', 'Hauptfigur');
+  (story.plan?.characters || []).forEach((c) => { const hero = h.name && String(c.name || '').split(/\s+/).includes(h.name.split(/\s+/)[0]); if (hero) { const e = C.get(h.name.trim()); if (e) { e.alias = c.name; return; } } const first = String(c.name || '').split(/\s+/).find((w) => !/^(Dr\.|Herr|Frau|Der|Die|Das)$/.test(w)) || ''; add(c.name, /^[mf]$/.test(c.gender) ? c.gender : nameGender(c.name) || evidence(paras, first) || descGender(`${c.role} ${c.description}`), c.description || '', c.role || ''); });
+  Object.keys(story.castv || {}).forEach((n) => { if (n[0] !== '~' && !has(n)) add(n, story.castv[n].g); });
+  Object.entries(speakers(paras)).filter(([w, n]) => n >= 1 && !has(w)).sort((x, y) => y[1] - x[1]).slice(0, 30).forEach(([w]) => { if (F_ROLE.test(w) && !FS.has(w) || M_ROLE.test(w) && !MS.has(w)) return; add(w, nameGender(w) || evidence(paras, w) || (/[^eo]a$|ie$|ina$/.test(w) ? 'f' : null)); });
+  (story.chapters || []).forEach((ch) => (ch.regie?.list || []).forEach((r) => r.who && !has(r.who) && !has(r.who.split(/\s+/)[0]) && !F_ROLE.test(r.who) && !M_ROLE.test(r.who) && add(r.who, r.g)));
   const used = {}; const old = (c) => /\b(alt|alte[rnms]?|greis\w*|großvater|großmutter|oma|opa|(6|7|8|9)\d Jahre|\((6|7|8|9)\d)/i.test(`${c.desc} ${c.role} ${c.name}`), young = (c) => /\b(jung\w*|kind|mädchen|junge|teenager|(1\d|2[0-5]|[5-9]) Jahre)/i.test(`${c.desc} ${c.role} ${c.name}`);
   for (const c of C.values()) {
-    const o = story.voices?.[c.name]; if (o?.g) c.g = o.g; c.g = c.g || 'm';
-    if (o?.v && voiceById(o.v).g === c.g) { c.v = o.v; used[o.v] = (used[o.v] || 0) + 1; }
+    const o = story.voices?.[c.name], k = story.castv?.[c.name]; if (o?.g) c.g = o.g; else if (k?.g) c.g = k.g; c.g = c.g || 'm'; const v = o?.v || (k && k.v !== narrator ? k.v : null);
+    if (v && voiceById(v).g === c.g) { c.v = v; used[v] = (used[v] || 0) + 1; }
   }
-  for (const c of C.values()) { if (c.v) continue;
-    const pref = c.g === 'f' ? (old(c) ? ['f5', 'f3', 'f1', 'f2', 'f4'] : young(c) ? ['f4', 'f2', 'f3', 'f1', 'f5'] : ['f2', 'f3', 'f1', 'f4', 'f5']) : (old(c) ? ['m2', 'm5', 'm4', 'm3', 'm1'] : young(c) ? ['m1', 'm3', 'm4', 'm2', 'm5'] : ['m4', 'm1', 'm2', 'm3', 'm5']);
-    c.v = pref.filter((v) => v !== narrator).sort((a, b) => (used[a] || 0) - (used[b] || 0))[0]; used[c.v] = (used[c.v] || 0) + 1; }
+  for (const c of C.values()) { if (c.v) continue; c.v = pickVoice(c.g, old(c), young(c), used, narrator); used[c.v] = (used[c.v] || 0) + 1; }
+  C.extra = {}; Object.entries(story.castv || {}).forEach(([n, x]) => { if (n[0] === '~') { C.extra[n] = { name: n.slice(1), g: x.g, v: x.v === narrator ? pickVoice(x.g, false, false, used, narrator) : x.v }; used[x.v] = (used[x.v] || 0) + 1; } }); C.used = used; C.narrator = narrator;
   return C;
 }
+function pickVoice(g, old, young, used, narrator) { const pref = g === 'f' ? (old ? ['f5', 'f3', 'f1', 'f2', 'f4'] : young ? ['f4', 'f2', 'f3', 'f1', 'f5'] : ['f2', 'f3', 'f1', 'f4', 'f5']) : (old ? ['m2', 'm5', 'm4', 'm3', 'm1'] : young ? ['m1', 'm3', 'm4', 'm2', 'm5'] : ['m4', 'm1', 'm2', 'm3', 'm5']); return pref.filter((v) => v !== narrator).sort((a, b) => (used[a] || 0) - (used[b] || 0))[0]; }
+/** Festgelegte Besetzung zum Speichern im Buch. */
+export function castRecord(cast) { const r = {}; for (const c of cast.values()) r[c.name] = { g: c.g, v: c.v }; Object.entries(cast.extra || {}).forEach(([k, x]) => (r[k] = { g: x.g, v: x.v })); return r; }
 export function findChar(cast, w) { if (!w) return null; if (cast.has(w)) return cast.get(w); const f = w.split(/\s+/); for (const c of cast.values()) { const p = `${c.name} ${c.alias || ''}`.split(/\s+/); if (f.some((x) => x.length > 2 && !NOT_NAME.has(x) && p.includes(x))) return c; } return null; }
 
 /* ===================== Stimmung ===================== */
@@ -117,13 +149,13 @@ export const MOODS = {
   angry: { name: 'wütend', speed: 1.05, gain: 1.25, pitch: 0.985, style: 'angry, sharp, through clenched teeth' },
   whisper: { name: 'flüsternd', speed: 0.92, gain: 0.62, pitch: 0.99, soft: true, style: 'whispering, breathy, secretive' },
   quiet: { name: 'leise', speed: 0.95, gain: 0.78, pitch: 0.99, soft: true, style: 'quietly, subdued, close to the listener' },
-  sad: { name: 'traurig', speed: 0.88, gain: 0.82, pitch: 0.97, tag: '<sigh>', style: 'sad, voice close to tears, slow' },
+  sad: { name: 'traurig', speed: 0.88, gain: 0.82, pitch: 0.97, style: 'sad, voice close to tears, slow' },
   happy: { name: 'fröhlich', speed: 1.03, gain: 1.08, pitch: 1.035, style: 'joyful, smiling, warm' },
-  laugh: { name: 'lachend', speed: 1.02, gain: 1.08, pitch: 1.03, tag: '<laugh>', style: 'laughing while speaking, amused' },
-  scared: { name: 'ängstlich', speed: 1.04, gain: 0.86, pitch: 1.035, tag: '<breath>', style: 'frightened, trembling, short of breath' },
+  laugh: { name: 'lachend', speed: 1.02, gain: 1.08, pitch: 1.03, style: 'laughing while speaking, amused' },
+  scared: { name: 'ängstlich', speed: 1.04, gain: 0.86, pitch: 1.035, style: 'frightened, trembling, short of breath' },
   tender: { name: 'zärtlich', speed: 0.92, gain: 0.8, pitch: 0.99, soft: true, style: 'tender, intimate, soft and loving' },
   firm: { name: 'bestimmt', speed: 0.95, gain: 1.12, pitch: 0.975, style: 'firm, cold, authoritative' },
-  tired: { name: 'erschöpft', speed: 0.87, gain: 0.8, pitch: 0.97, tag: '<breath>', style: 'exhausted, heavy, slow' },
+  tired: { name: 'erschöpft', speed: 0.87, gain: 0.8, pitch: 0.97, style: 'exhausted, heavy, slow' },
   surprised: { name: 'überrascht', speed: 1.02, gain: 1.1, pitch: 1.05, style: 'astonished, incredulous' },
   tense: { name: 'gespannt', speed: 0.94, gain: 0.92, pitch: 0.985, style: 'suspenseful, hushed, tense storytelling' },
 };
@@ -156,10 +188,10 @@ function isSpeech(t, m) { const s = m[0].replace(/[„“”"»«]/g, '').trim()
 /** Kapitel → Absätze → Abschnitte {who, v, mood, a, b, text, q}. st = fortlaufender Gesprächszustand. */
 export function direct(story, cast, ci, opts = {}) {
   const ch = story.chapters[ci]; const nar = opts.narrator || 'm5'; const roles = opts.roles !== false; const st = { last: { m: null, f: null }, talk: [] };
-  const regie = ch.regie && ch.regie.n === ch.paras.length ? new Map(ch.regie.list.map((r) => [`${r.pi}:${r.a}`, r])) : null;
+  const regie = ch.regie ? new Map(ch.regie.list.map((r) => [`${r.pi}:${r.a}`, r])) : null;
   const heroIch = story.pov === 'ich' ? findChar(cast, story.hero?.name) : null;
-  const anon = (g, label, old) => { const k = '~' + label; if (!st[k]) { const pool = VOICES.filter((v) => v.g === g && v.id !== nar); const load = {}; for (const c of cast.values()) load[c.v] = (load[c.v] || 0) + (c.n || 0) + 1; Object.keys(st).filter((x) => x[0] === '~').forEach((x) => { load[st[x].v] = (load[st[x].v] || 0) + 1; }); const pref = old ? ['m2', 'f5'] : []; pool.sort((x, y) => (pref.includes(y.id) - pref.includes(x.id)) || (load[x.id] || 0) - (load[y.id] || 0)); st[k] = { name: label, g, v: pool[0].id }; } return st[k]; };
-  const see = (txt) => { for (const m of txt.matchAll(/[A-ZÄÖÜ][a-zäöüßé]{2,}/g)) { if (NOT_NAME.has(m[0])) continue; const c = findChar(cast, m[0]); if (c) st.last[c.g] = c; } };
+  const anon = (g, label, old) => { const k = '~' + label; if (!cast.extra) cast.extra = {}; if (!cast.extra[k]) { cast.used = cast.used || {}; const v = pickVoice(g, old, /mädchen|junge|kind/i.test(label), cast.used, nar); cast.used[v] = (cast.used[v] || 0) + 1; cast.extra[k] = { name: label, g, v }; } return cast.extra[k]; };
+  const see = (txt) => { for (const m of txt.matchAll(/[A-ZÄÖÜ][a-zäöüßé]{2,}/g)) { if (NOT_NAME.has(m[0])) continue; const c = findChar(cast, m[0]); if (c) { st.last[c.g] = c; st.recent = c; } } };
   const who = (m) => { if (!m) return null; let [, pro, nm, art, noun] = m;
     if (pro) { pro = pro.toLowerCase(); if (pro === 'er') return st.last.m || anon('m', 'Er'); if (pro === 'sie') return st.last.f || anon('f', 'Sie'); if (pro === 'ich') return heroIch || null; return null; }
     if (nm) { if (NOT_NAME.has(nm.split(' ')[0]) && !/^(Frau|Herr)\s/.test(nm)) return null; const c = findChar(cast, nm); if (c) return c; const g = nameGender(nm) || (F_ROLE.test(nm) ? 'f' : M_ROLE.test(nm) ? 'm' : null); return g ? anon(g, nm) : null; }
@@ -180,13 +212,30 @@ export function direct(story, cast, ci, opts = {}) {
       if (intro && (!sp || (sp.n === undefined && sp.g === intro.g))) sp = intro;
       if (!sp && inPara) sp = inPara; // gleicher Absatz = gleiche Person
       if (!sp) { const s = after.match(new RegExp(`^\\s*(?:${SUBJ})`)); if (s) { sp = who(s); cue = cue || tag; } }
-      if (!sp && st.talk.length > 1) sp = st.talk[st.talk.length - 2]; // Wechselrede
-      if (!sp && st.talk.length === 1) sp = [st.last.m, st.last.f].find((x) => x && x !== st.talk[0]) || null;
-      if (!sp) sp = st.last.f || st.last.m;
-      if (!sp) sp = anon('f', 'Stimme'); inPara = sp; if (st.talk[st.talk.length - 1] !== sp) st.talk.push(sp); if (!sp.name.startsWith('~')) st.last[sp.g] = sp; if (sp.n !== undefined) sp.n++;
+      const vocative = (c) => c && new RegExp(`(^|[,.!?]\\s*)${rx(c.name.split(' ')[0])}\\s*[,.!?]`).test(m[0].slice(1, -1)) && !/ich bin|ich heiße|mein name/i.test(m[0]);
+      if (!sp && st.talk.length > 1) sp = [st.talk[st.talk.length - 2], st.talk[st.talk.length - 1]].find((c) => !vocative(c)); // Wechselrede
+      if (!sp && st.talk.length === 1) sp = [st.recent, st.last.m, st.last.f].find((x) => x && x !== st.talk[0] && !vocative(x)) || null;
+      if (!sp) sp = [st.recent, st.last.f, st.last.m].find((x) => x && !vocative(x)) || null;
+      if (!sp) { nar1(pos, a); segs.push({ who: null, v: nar, mood: opts.moods === false ? 'neutral' : mood(m[0].slice(1, -1), cue), a, b, q: true }); pos = b; if (qi === qs.length - 1) see(after); return; } // unklar: lieber die Erzählstimme als die falsche Figur
+      inPara = sp; if (st.talk[st.talk.length - 1] !== sp) st.talk.push(sp); if (!sp.name.startsWith('~')) st.last[sp.g] = sp; if (sp.n !== undefined) sp.n++; st.recent = sp;
       nar1(pos, a); const inner = m[0].replace(/^[„“”"»«]|[“”"»«]$/g, '').trim(); let md = opts.moods === false ? 'neutral' : r?.m && MOODS[r.m] ? r.m : mood(inner, cue); if (md === 'neutral' && mPara && opts.moods !== false && !r) md = mPara; mPara = md === 'neutral' ? null : md;
       segs.push({ who: roles ? sp.name : null, v: roles ? sp.v : nar, mood: md, a, b, q: true }); pos = b; if (qi === qs.length - 1) see(after);
     });
     nar1(pos, t.length); return { key: `${ci}:${pi}`, text: t, segs };
   });
+}
+
+/** Nach Textänderungen Sprecher-Festlegungen auf die neuen Stellen übertragen. fn(ch) ändert das Kapitel. */
+export function editChapter(ch, fn) {
+  const idx = () => { const m = {}; listQuotes(ch).forEach((q) => (m[q.pi] = m[q.pi] || []).push(q)); return m; }; const before = ch.regie ? idx() : null; const refs = ch.paras.slice(); fn(ch); if (!before) return; const after = idx(); const out = [];
+  ch.regie.list.forEach((r) => { const np = ch.paras.indexOf(refs[r.pi]); const o = before[r.pi], n = after[np]; if (np < 0 || !o || !n || o.length !== n.length) return; const k = o.findIndex((q) => q.a === r.a); if (k >= 0) out.push({ ...r, pi: np, a: n[k].a }); }); ch.regie.list = out; ch.regie.n = ch.paras.length;
+}
+/** Wort oder Ausdruck im ganzen Buch zählen / ersetzen (Text, Titel, Figuren, Klappentext). */
+export function wordRx(find, whole, cs) { return new RegExp(whole ? `(?<![A-Za-zÄÖÜäöüß])${rx(find)}(?![A-Za-zÄÖÜäöüß])` : rx(find), cs ? 'g' : 'gi'); }
+export function countWord(story, re) { let n = 0; story.chapters.forEach((c) => [c.title, ...c.paras.map((p) => p.text)].forEach((t) => (n += (t.match(re) || []).length))); return n + (String(story.title).match(re) || []).length; }
+export function replaceWord(story, re, to) {
+  const r = (t) => (typeof t === 'string' ? t.replace(re, () => to) : t); story.chapters.forEach((ch) => { ch.title = r(ch.title); editChapter(ch, (c) => c.paras.forEach((p) => (p.text = r(p.text)))); (ch.regie?.list || []).forEach((q) => (q.who = r(q.who))); });
+  ['title', 'subtitle', 'summary', 'blurb', 'idea', 'cast'].forEach((k) => (story[k] = r(story[k]))); if (story.hero) Object.keys(story.hero).forEach((k) => k !== 'gender' && (story.hero[k] = r(story.hero[k])));
+  if (story.plan) { ['title', 'logline', 'setting', 'ending'].forEach((k) => (story.plan[k] = r(story.plan[k]))); (story.plan.characters || []).forEach((c) => ['name', 'role', 'description'].forEach((k) => (c[k] = r(c[k])))); (story.plan.chapters || []).forEach((c) => ['title', 'content'].forEach((k) => (c[k] = r(c[k])))); }
+  for (const k of ['voices', 'castv']) if (story[k]) story[k] = Object.fromEntries(Object.entries(story[k]).map(([n, v]) => [r(n), v]));
 }

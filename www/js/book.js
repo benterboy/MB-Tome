@@ -1,6 +1,6 @@
 // Buchsatz: Layout (Umbruch, Seitenzuordnung jedes Absatzes) getrennt vom Zeichnen einzelner Seiten.
 // Wird für das Blätter-Buch auf dem Bildschirm, den PDF-Export und den MB-You-Player genutzt.
-import { canvas, texture, cover, backCover, illustration, fitText, TEXTURES } from './art.js';
+import { canvas, texture, cover, backCover, illustration, fitText, free, TEXTURES } from './art.js';
 
 const measure = canvas(10, 10).getContext('2d');
 
@@ -84,8 +84,8 @@ export function drawPage(L, i, story, o, photo, highlight) {
   const pg = L.pages[i]; const c = canvas(L.W, L.H); const x = c.getContext('2d'); const k = L.W / 1050;
   const ink = o.ink || '#231a10', accent = o.accent || '#8a6418', seed = story.seed; const tone = o.tone || 'gold';
   const covOpts = { title: story.title, subtitle: story.subtitle, author: story.author?.name, genre: story.genres[0], seed: story.seed + (story.cover?.reseed || ''), text: (story.hero?.place || '') + ' ' + (story.hero?.keywords || ''), bg: story.cover?.bg || 'leatherNv', frame: story.cover?.frame || 'deco', font: story.cover?.font || L.head, tone, w: L.W, h: L.H };
-  if (pg.kind === 'cover') { x.drawImage(cover(covOpts), 0, 0); return c; }
-  if (pg.kind === 'back') { x.drawImage(backCover({ ...covOpts, seed: story.seed, blurb: story.blurb || '', vita: story.author?.vita, date: story.author?.date, bodyFont: L.font, photo }), 0, 0); return c; }
+  if (pg.kind === 'cover') { const k0 = cover(covOpts); x.drawImage(k0, 0, 0); free(k0); return c; }
+  if (pg.kind === 'back') { const k0 = backCover({ ...covOpts, seed: story.seed, blurb: story.blurb || '', vita: story.author?.vita, date: story.author?.date, bodyFont: L.font, photo }); x.drawImage(k0, 0, 0); free(k0); return c; }
   paperBase(x, L, o, seed); x.textBaseline = 'alphabetic';
   const CW = L.W - 2 * L.M;
   if (pg.kind === 'title') { // Titelei: Blöcke werden untereinander gesetzt – nichts kann sich überschneiden
@@ -115,7 +115,7 @@ export function drawPage(L, i, story, o, photo, highlight) {
     if (it.t === 'line') { x.font = it.font; x.fillStyle = ink; x.textAlign = 'left'; justify(x, it.text, it.x, it.y, it.w, it.last); }
     else if (it.t === 'center') { x.font = it.font; x.fillStyle = it.color === 'accent' ? accent : ink; x.textAlign = 'center'; x.fillText(it.text, L.W / 2, it.y); }
     else if (it.t === 'orn') ornament(x, L.W / 2, it.y, it.w, accent, k);
-    else if (it.t === 'img') { const p = story.chapters[it.ci].paras[it.pi]; if (p?.img) { x.save(); x.shadowColor = 'rgba(0,0,0,.45)'; x.shadowBlur = 16 * k; x.shadowOffsetY = 6 * k; x.drawImage(illustration({ genre: p.img.genre, seed: p.img.seed, text: p.text, frame: p.img.frame, tone: p.img.tone || tone, w: 900, h: 640 }), it.x, it.y, it.w, it.h); x.restore(); } }
+    else if (it.t === 'img') { const p = story.chapters[it.ci].paras[it.pi]; if (p?.img) { x.save(); x.shadowColor = 'rgba(0,0,0,.45)'; x.shadowBlur = 16 * k; x.shadowOffsetY = 6 * k; const im = illustration({ genre: p.img.genre, seed: p.img.seed, text: p.text, frame: p.img.frame, tone: p.img.tone || tone, w: 900, h: 640 }); x.drawImage(im, it.x, it.y, it.w, it.h); free(im); x.restore(); } }
   }
   x.font = `400 ${L.fs * 0.75}px "${L.font}"`; x.fillStyle = accent; x.textAlign = 'center'; x.fillText(String(pg.num), L.W / 2, L.H - L.M * 0.55);
   return c;
@@ -135,7 +135,7 @@ export function renderBook(story, design, photo) { const o = printOpts(story); c
 export async function exportPDF(story, design, photo, onProgress) {
   const o = printOpts(story); const L = layoutBook(story, o); const { jsPDF } = window.jspdf;
   const doc = new jsPDF({ unit: 'mm', format: [148, 210], compress: true });
-  for (let i = 0; i < L.pages.length; i++) { if (i) doc.addPage([148, 210]); const c = drawPage(L, i, story, o, photo); doc.addImage(c.toDataURL('image/jpeg', 0.86), 'JPEG', 0, 0, 148, 210); onProgress && onProgress((i + 1) / L.pages.length); await new Promise((r) => setTimeout(r, 0)); }
+  for (let i = 0; i < L.pages.length; i++) { if (i) doc.addPage([148, 210]); const c = drawPage(L, i, story, o, photo); doc.addImage(c.toDataURL('image/jpeg', 0.86), 'JPEG', 0, 0, 148, 210); free(c); onProgress && onProgress((i + 1) / L.pages.length); await new Promise((r) => setTimeout(r, 0)); }
   doc.setProperties({ title: story.title, author: story.author?.name || '', creator: 'MB You – Deine Geschichte (Bionik-Software, Michael Benter)' });
   return { base64: doc.output('datauristring').split(',')[1], pages: L.pages.length };
 }

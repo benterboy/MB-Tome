@@ -77,7 +77,7 @@ async function call(cfg, system, user, maxTokens, onText, signal, json = false) 
     const c = { ...cfg, models: { ...cfg.models, [cfg.provider]: models[mi] } };
     try { const out = await callOnce(c, system, user, maxTokens, onText, signal, json); if (mi > 0) cfg._onStatus && cfg._onStatus(`Weiter mit Ausweichmodell ${models[mi]}`); return out; }
     catch (e) {
-      if (signal?.aborted || !e.transient) throw e; lastErr = e; tries++;
+      if (signal?.aborted || !e.transient || cfg.once) throw e; lastErr = e; tries++;
       if (tries >= 3 && mi < models.length - 1) { mi++; tries = 0; cfg._onStatus && cfg._onStatus(`${models[mi - 1]} ist ausgelastet – wechsle zu ${models[mi]} …`); continue; }
       const w = WAITS[Math.min(tries - 1, WAITS.length - 1)];
       await sleep(w, signal, (left) => cfg._onStatus && cfg._onStatus(`${e.message.replace(/^KI-Fehler \d+: /, '').slice(0, 90)} – neuer Versuch in ${left} s (Versuch ${attempt + 2})`));

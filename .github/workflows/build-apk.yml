@@ -87,7 +87,7 @@ jobs:
           ./gradlew assembleRelease -PmbAbi=x86_64 --no-daemon
           "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk | grep "DN:"
       - name: Android-Gerät starten und App sprechen lassen
-        timeout-minutes: 14
+        timeout-minutes: 24
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules && sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm; sudo chmod 666 /dev/kvm
           export ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME"

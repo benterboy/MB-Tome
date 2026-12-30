@@ -64,5 +64,8 @@ tools/               Icon-/Splash-Generator
 .github/workflows/   automatischer APK-Build
 ```
 
+## Neu in 1.5
+Satzgenaues Weiterlesen, feste Besetzung je Buch, KI-Regie je Kapitel, Aussprache-Wörterbuch, Wort im ganzen Buch ersetzen, Hörbuch als .m4a, Wärmesteuerung, Lesen bei ausgeschaltetem Bildschirm.
+
 ## Sprecherstimmen
 `tools/fetch-voice.sh` lädt vor dem Bau das Stimmmodell Supertonic 3 (Supertone Inc., Lizenz liegt bei) und sherpa-onnx (Apache 2.0) mit Prüfsummen. `regie.js` macht aus dem Text ein Drehbuch, `sprecher.js` spielt es, `MBVoicePlugin.java` ist die Verbindung zu Android.

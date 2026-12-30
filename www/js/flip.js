@@ -2,7 +2,7 @@
 // Die Seite wird an einer Faltlinie umgeschlagen; die Rückseite zeigt Papier mit durchscheinender Spiegelschrift,
 // dazu Schlagschatten, Lichtkante und Wölbungsschatten – per Finger ziehbar oder animiert.
 
-export function createFlipBook(host, { count, getPage, onTurn, onTap, sound, backColor = '#efe7d6' }) {
+export function createFlipBook(host, { count, getPage, onTurn, onTap, sound, overlay, backColor = '#efe7d6' }) {
   const cv = document.createElement('canvas'); cv.style.cssText = 'display:block;width:100%;height:100%;touch-action:none';
   host.appendChild(cv); const x = cv.getContext('2d');
   let W = 0, H = 0, dpr = 1, cur = 0, anim = null, drag = null, busy = false;
@@ -25,7 +25,7 @@ export function createFlipBook(host, { count, getPage, onTurn, onTap, sound, bac
   }
 
   /* ---------- Zeichnen ---------- */
-  function drawStatic(i) { x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, W, H); const p = getPage(i); if (p) x.drawImage(p, 0, 0, W, H); }
+  function drawStatic(i) { x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, W, H); const p = getPage(i); if (p) x.drawImage(p, 0, 0, W, H); overlay && overlay(x, i, W, H); }
   // front = Seite, die umgeschlagen wird; under = Seite darunter; P = Position der gegriffenen Ecke C
   function drawCurl(front, under, P, C) {
     x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, W, H);
