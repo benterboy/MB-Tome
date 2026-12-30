@@ -114,7 +114,7 @@ function evidence(paras, name) {
 /** Alle sprechenden Figuren des Buches finden (Name + Redeverb, Stichwort „Ich bin …“). */
 export function speakers(paras) {
   const cnt = {}; const hit = (n) => { if (n && !NOT_NAME.has(n) && !/(te|ten|en)$/.test(n) | (FS.has(n) || MS.has(n))) cnt[n] = (cnt[n] || 0) + 1; }; const a = new RegExp(`\\b(?:${VERB})\\s(?:sich\\s)?(${W})\\b`, 'g'), b = new RegExp(`(?:^|[.!?“”"«]\\s?)(${W})\\s(?:${VERB})\\b`, 'g');
-  for (const t of paras) { const n = t.replace(Q, (q) => '“' + ' '.repeat(Math.max(0, q.length - 2)) + '“'); for (const h of n.matchAll(a)) hit(h[1]); for (const h of n.matchAll(b)) hit(h[1]); (t.match(/\b[A-ZÄÖÜ][a-zäöüß]{2,}\b/g) || []).forEach((w) => { if (FS.has(w) || MS.has(w)) cnt[w] = (cnt[w] || 0) + 0.5; }); }
+  for (const t of paras) { const n = t.replace(Q, (q) => '“' + ' '.repeat(Math.max(0, q.length - 2)) + '“'); for (const h of n.matchAll(a)) hit(h[1]); for (const h of n.matchAll(b)) hit(h[1]); for (const h of t.matchAll(/(\S+\s+)?\b([A-ZÄÖÜ][a-zäöüß]{2,})\b/g)) { const w = h[2]; if ((FS.has(w) || MS.has(w)) && !/^(am|den|dem|zum|im|vom|einem|einen|beim|ans?|diesem|eine[rn]?)\s/i.test(h[1] || '')) cnt[w] = (cnt[w] || 0) + 0.5; } }
   return cnt;
 }
 /** Besetzung: Figuren mit Geschlecht und fester Stimme – einmal festgelegt, bleibt sie für das ganze Buch (story.castv).
@@ -125,7 +125,7 @@ export function buildCast(story, narrator = 'm5') {
   const paras = (story.chapters || []).flatMap((ch) => ch.paras.map((p) => clean(p.text))); const h = story.hero || {}; if (h.name) add(h.name, h.gender === 'm' ? 'm' : 'f', h.age ? h.age + ' Jahre' : '', 'Hauptfigur');
   (story.plan?.characters || []).forEach((c) => { const hero = h.name && String(c.name || '').split(/\s+/).includes(h.name.split(/\s+/)[0]); if (hero) { const e = C.get(h.name.trim()); if (e) { e.alias = c.name; return; } } const first = String(c.name || '').split(/\s+/).find((w) => !/^(Dr\.|Herr|Frau|Der|Die|Das)$/.test(w)) || ''; add(c.name, /^[mf]$/.test(c.gender) ? c.gender : nameGender(c.name) || evidence(paras, first) || descGender(`${c.role} ${c.description}`), c.description || '', c.role || ''); });
   Object.keys(story.castv || {}).forEach((n) => { if (n[0] !== '~' && !has(n)) add(n, story.castv[n].g); });
-  Object.entries(speakers(paras)).filter(([w, n]) => n >= 1 && !has(w)).sort((x, y) => y[1] - x[1]).slice(0, 30).forEach(([w]) => { if (F_ROLE.test(w) && !FS.has(w) || M_ROLE.test(w) && !MS.has(w)) return; add(w, nameGender(w) || evidence(paras, w) || (/[^eo]a$|ie$|ina$/.test(w) ? 'f' : null)); });
+  Object.entries(speakers(paras)).filter(([w]) => !has(w)).sort((x, y) => y[1] - x[1]).slice(0, 30).forEach(([w]) => { if (F_ROLE.test(w) && !FS.has(w) || M_ROLE.test(w) && !MS.has(w)) return; add(w, nameGender(w) || evidence(paras, w) || (/[^eo]a$|ie$|ina$/.test(w) ? 'f' : null)); });
   (story.chapters || []).forEach((ch) => (ch.regie?.list || []).forEach((r) => r.who && !has(r.who) && !has(r.who.split(/\s+/)[0]) && !F_ROLE.test(r.who) && !M_ROLE.test(r.who) && add(r.who, r.g)));
   const used = {}; const old = (c) => /\b(alt|alte[rnms]?|greis\w*|großvater|großmutter|oma|opa|(6|7|8|9)\d Jahre|\((6|7|8|9)\d)/i.test(`${c.desc} ${c.role} ${c.name}`), young = (c) => /\b(jung\w*|kind|mädchen|junge|teenager|(1\d|2[0-5]|[5-9]) Jahre)/i.test(`${c.desc} ${c.role} ${c.name}`);
   for (const c of C.values()) {
