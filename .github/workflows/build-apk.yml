@@ -49,14 +49,18 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
-          if [ -f app/release.jks ]; then ./gradlew assembleRelease --no-daemon; fi
+          if [ -f app/release.jks ]; then ./gradlew assembleRelease --no-daemon; else ./gradlew assembleDebug --no-daemon; fi
 
       - name: APK umbenennen
         run: |
           mkdir -p out
-          cp android/app/build/outputs/apk/debug/app-debug.apk "out/MB-You-Deine-Geschichte-debug.apk"
-          if [ -f android/app/build/outputs/apk/release/app-release.apk ]; then cp android/app/build/outputs/apk/release/app-release.apk "out/MB-You-Deine-Geschichte.apk"; fi
+          if [ -f android/app/release.jks ]; then
+            cp android/app/build/outputs/apk/release/app-release.apk "out/MB-You-Deine-Geschichte.apk"
+            "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs out/MB-You-Deine-Geschichte.apk | grep SHA-256
+          else
+            echo "::warning::Kein Signaturschlüssel hinterlegt - die APK bekommt einen Einmal-Schlüssel und kann ältere Versionen nicht aktualisieren."
+            cp android/app/build/outputs/apk/debug/app-debug.apk "out/MB-You-Deine-Geschichte-debug.apk"
+          fi
 
       - uses: actions/upload-artifact@v4
         with:
@@ -75,6 +79,13 @@ jobs:
       - name: Test-APK für den Emulator
         working-directory: android
         run: chmod +x gradlew && ./gradlew assembleDebug -PmbAbi=x86_64 --no-daemon
+      - name: Signierte Fassung mit Wegwerf-Schlüssel prüfen
+        working-directory: android
+        env: { KEYSTORE_PASSWORD: wegwerf123, KEY_ALIAS: t, KEY_PASSWORD: wegwerf123 }
+        run: |
+          keytool -genkeypair -keystore app/release.jks -storetype PKCS12 -alias t -keyalg RSA -keysize 2048 -validity 2 -storepass wegwerf123 -dname CN=Test
+          ./gradlew assembleRelease -PmbAbi=x86_64 --no-daemon
+          "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk | grep "DN:"
       - name: Android-Gerät starten und App sprechen lassen
         timeout-minutes: 14
         run: |

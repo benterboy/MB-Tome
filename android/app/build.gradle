@@ -7,7 +7,7 @@ android {
         applicationId "de.bioniksoftware.mbyou"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 140
+        versionCode 140 + ((System.getenv("GITHUB_RUN_NUMBER") ?: "0") as Integer)
         versionName "1.4.0"
         ndk { abiFilters((project.findProperty("mbAbi") ?: "arm64-v8a").toString()) }
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
