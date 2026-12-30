@@ -122,7 +122,7 @@ ${input.title ? 'Titel: ' + input.title : 'Erfinde einen packenden, kurzen Titel
 
 Erstelle einen lückenlosen Kapitelplan. Für jedes Kapitel beschreibe in 6–10 Sätzen konkret: wo und wann es spielt, welche Figuren auftreten (nur bereits eingeführte oder hier neu eingeführte), was genau geschieht, warum es aus dem vorherigen Kapitel folgt und womit das Kapitel endet.
 Antworte nur mit JSON:
-{"title":"…","subtitle":"…","logline":"1–2 Sätze","setting":"Ort/Zeit","characters":[{"name":"…","role":"…","description":"Aussehen, Wesen, Ziel, Geheimnis"}],"chapters":[{"title":"…","content":"…"}],"ending":"Wie die Geschichte endet"}`;
+{"title":"…","subtitle":"…","logline":"1–2 Sätze","setting":"Ort/Zeit","characters":[{"name":"…","gender":"m oder f","role":"…","description":"Alter, Aussehen, Wesen, Ziel, Geheimnis"}],"chapters":[{"title":"…","content":"…"}],"ending":"Wie die Geschichte endet"}`;
   let plan = await callJSON(cfg, SYSTEM, user, 8000, onText, signal);
   if (!Array.isArray(plan.chapters) || plan.chapters.length < L.chapters) { cfg._onStatus && cfg._onStatus('Kapitelplan unvollständig – wird ergänzt …'); const p2 = await callJSON(cfg, SYSTEM, user + `\n\nWICHTIG: Das Feld "chapters" muss GENAU ${L.chapters} Einträge enthalten.`, 9000, onText, signal); if (Array.isArray(p2.chapters) && p2.chapters.length >= (plan.chapters?.length || 0)) plan = p2; }
   if (!Array.isArray(plan.chapters) || !plan.chapters.length) throw new Error('Kapitelplan unvollständig.');
@@ -138,7 +138,7 @@ function planText(plan) {
 export async function aiChapter(cfg, plan, i, prevText, signal, onText) {
   const ch = plan.chapters[i]; const target = plan.words || 1800; const tail = (prevText || '').slice(-3000);
   const style = `Stil: ${STYLES[ch.style || plan.style]?.name || 'Klassisch'}. Genres: ${gNames(ch.genres || plan.genres || [])}. Perspektive: ${plan.pov === 'ich' ? 'Ich-Erzähler' : 'dritte Person'}.`;
-  const base = `${planText(plan)}\n\n${i > 0 ? `WÖRTLICHES ENDE VON KAPITEL ${i}:\n„…${tail}“\n\n` : ''}Schreibe jetzt KAPITEL ${i + 1} „${ch.title}“ exakt gemäß Plan:\n${ch.content}\n${ch.extra ? '\nZusätzliche Vorgaben: ' + ch.extra + '\n' : ''}\n${style}\nLänge: mindestens ${Math.round(target * 0.9)} und etwa ${target} Wörter. Erzähle die Szenen vollständig aus, mit Dialogen. Schließe nahtlos an das vorige Kapitel an.\nFormat: nur der Fließtext, Absätze durch eine Leerzeile getrennt. Keine Überschrift, keine Kapitelnummer, kein Markdown.`;
+  const base = `${planText(plan)}\n\n${i > 0 ? `WÖRTLICHES ENDE VON KAPITEL ${i}:\n„…${tail}“\n\n` : ''}Schreibe jetzt KAPITEL ${i + 1} „${ch.title}“ exakt gemäß Plan:\n${ch.content}\n${ch.extra ? '\nZusätzliche Vorgaben: ' + ch.extra + '\n' : ''}\n${style}\nLänge: mindestens ${Math.round(target * 0.9)} und etwa ${target} Wörter. Erzähle die Szenen vollständig aus, mit Dialogen. Wörtliche Rede immer in „…“; mach durch Redebegleitsätze klar, wer spricht und in welcher Stimmung (flüsterte, rief, lachte …). Schließe nahtlos an das vorige Kapitel an.\nFormat: nur der Fließtext, Absätze durch eine Leerzeile getrennt. Keine Überschrift, keine Kapitelnummer, kein Markdown.`;
   let text = (await call(cfg, SYSTEM, base, Math.min(16000, Math.round(target * 2.4) + 600), onText, signal)).trim();
   for (let k = 0; k < 2 && words(text) < target * 0.8; k++) {
     const more = `${base}\n\nBISHER GESCHRIEBEN VON DIESEM KAPITEL (Ende):\n„…${text.slice(-2500)}“\n\nSetze das Kapitel nahtlos fort (ohne Wiederholung), bis es etwa ${target - words(text)} weitere Wörter umfasst und das geplante Kapitelende erreicht ist.`;
@@ -159,7 +159,7 @@ Neue Vorgaben der Leserin/des Lesers:
 ${opts.text ? '- Was als Nächstes passieren soll: ' + opts.text : ''}
 ${opts.person ? '- Neue Figur (sauber einführen): ' + opts.person : ''}
 ${opts.place ? '- Neuer Ort (Weg dorthin begründen): ' + opts.place : ''}
-Antworte nur mit JSON: {"characters":[{"name":"…","role":"…","description":"…"}],"chapters":[{"title":"…","content":"6–10 Sätze konkreter Ablauf"}],"ending":"…"}`;
+Antworte nur mit JSON: {"characters":[{"name":"…","gender":"m oder f","role":"…","description":"…"}],"chapters":[{"title":"…","content":"6–10 Sätze konkreter Ablauf"}],"ending":"…"}`;
   const j = await callJSON(cfg, SYSTEM, user, 5000, onText, signal);
   const np = { ...plan, characters: [...(plan.characters || []), ...(j.characters || [])], chapters: [...plan.chapters.slice(0, story.chapters.length), ...j.chapters.map((c) => ({ ...c, genres: opts.genres, style: opts.style }))], ending: j.ending || plan.ending, words: plan.words || AI_LENGTHS[story.length]?.words || 1800 };
   return np;
@@ -174,3 +174,11 @@ export async function aiExtras(cfg, story, author) {
   return callJSON(cfg, SYSTEM, user, 3000);
 }
 export async function aiTest(cfg) { return call(cfg, 'Antworte knapp auf Deutsch.', 'Antworte nur mit: Verbindung steht.', 50); }
+
+// Hörspiel-Regie: Sprecher und Stimmung für jede wörtliche Rede eines Kapitels
+export async function aiRegie(cfg, story, ci, quotes, names, moods, signal) {
+  const text = story.chapters[ci].paras.map((p) => p.text).join('\n\n').slice(0, 40000);
+  const user = `Du führst Hörspielregie. Kapitel:\n${text}\n\nBekannte Figuren: ${names.join(', ')}\nWörtliche Reden, nummeriert:\n${quotes.map((q, i) => `${i}: ${q.text.slice(0, 90)}`).join('\n')}\n\nBestimme für JEDE Nummer aus dem Zusammenhang, wer spricht (Name wie oben, sonst kurze Bezeichnung wie "Wirtin"), das Geschlecht (m/f) und die Stimmung (genau eine von: ${moods.join(', ')}).\nAntworte nur mit JSON: {"q":[{"i":0,"who":"…","g":"m","m":"neutral"}]}`;
+  const j = await callJSON(cfg, 'Du bist eine erfahrene deutsche Hörspielregisseurin. Du antwortest nur mit gültigem JSON.', user, 300 + quotes.length * 45, null, signal);
+  return (j.q || []).filter((r) => quotes[r.i]).map((r) => ({ pi: quotes[r.i].pi, a: quotes[r.i].a, who: String(r.who || '').slice(0, 40), g: r.g === 'f' ? 'f' : 'm', m: moods.includes(r.m) ? r.m : 'neutral' }));
+}

@@ -39,7 +39,7 @@ Voraussetzungen: Node 22+, JDK 21, Android SDK 36.
 | Design | 37 Hintergrund-Texturen, 15 Text- + 15 Titelschriften, Text- und Akzentfarben (inkl. freier Farbwahl), Größe, Zeilenabstand, Initialen |
 | Buch | Cover, Rückseite mit Klappentext, Inhaltsangabe, Autor mit Datum, Foto und Kurzvita, PDF-Buch (A5) und Bild-Export |
 | Klang | 28 Soundeffekte auf beliebige Passagen (oder automatisch vorgeschlagen), 6 Begleitmusiken + eigene Musikdatei, getrennte Lautstärken, automatisches Absenken (Ducking) beim Vorlesen |
-| Vorlesen | natives Plugin `MBSpeech`: listet **alle installierten TTS-Engines** (Google, Samsung, **MB Speaker** …), Stimmen, Tempo, Tonhöhe |
+| Vorlesen | **Hörspiel mit eigenen Stimmen**: 10 fest eingebaute deutsche Sprecher (5 Frauen, 5 Männer, offline, 44,1 kHz), eigene Stimme je Figur, 14 Stimmungen, satzgenaues Umblättern; optional **Studio-Sprecher** (Gemini TTS); Handystimmen weiter wählbar |
 | KI-Autor (optional) | **Google Gemini** (empfohlen), Anthropic Claude, OpenAI oder eigener Server – Anbieter und Modell per Auswahlliste, Modelle live vom Anbieter ladbar. Ohne KI arbeitet die App offline. |
 | Speichern | Menü „Speichern & Import“ (Ordner-Symbol) und „Speichern“ im Leser: Dateiname frei wählbar, Android-Dialog „Speichern unter“ für den Speicherort; Bibliotheks-Sicherung und Import |
 
@@ -63,3 +63,6 @@ android/             natives Projekt (Capacitor 8)
 tools/               Icon-/Splash-Generator
 .github/workflows/   automatischer APK-Build
 ```
+
+## Sprecherstimmen
+`tools/fetch-voice.sh` lädt vor dem Bau das Stimmmodell Supertonic 3 (Supertone Inc., Lizenz liegt bei) und sherpa-onnx (Apache 2.0) mit Prüfsummen. `regie.js` macht aus dem Text ein Drehbuch, `sprecher.js` spielt es, `MBVoicePlugin.java` ist die Verbindung zu Android.

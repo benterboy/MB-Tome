@@ -3,14 +3,16 @@ import * as AU from './audio.js';
 import { TEXTURES, FRAMES, PALETTES, texture, textureURL, illustration, cover, backCover, drawScene, canvas } from './art.js';
 import { GENRES, STYLES, LENGTHS } from './genres.js';
 import { generateStory, continueStory, makeSummary, makeBlurb, makeVita } from './engine.js';
-import { AI_DEFAULTS, PROVIDERS, normalizeAI, listModels, AI_LENGTHS, aiPlan, aiChapter, aiPlanContinuation, aiExtras, aiTest } from './ai.js';
+import { AI_DEFAULTS, PROVIDERS, normalizeAI, listModels, AI_LENGTHS, aiPlan, aiChapter, aiPlanContinuation, aiExtras, aiRegie, aiTest } from './ai.js';
 import { createFlipBook } from './flip.js';
 import { buildEpub } from './epub.js';
 import { buildPlayer, parseImport } from './player.js';
 import * as TTS from './tts.js';
+import * as SP from './sprecher.js';
+import { listQuotes } from './regie.js';
 import { exportPDF, saveFile, renderBook, layoutBook, drawPage, fileName, b64FromBytes } from './book.js';
 
-const VERSION = '1.3.0';
+const VERSION = '1.4.0';
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -44,7 +46,8 @@ const ACCENTS = ['auto', '#9c6d1c', '#b8913a', '#8a1c2b', '#1d3557', '#2e6b4f', 
 const SFX_WORDS = { thunder: ['donner', 'gewitter', 'blitz'], rain: ['regen', 'regnete', 'tropf'], wind: ['wind', 'sturm', 'heulte'], door: ['tür', 'knarr'], knock: ['klopf'], steps: ['schritte', 'schritt'], heart: ['herz', 'herzschlag'], clock: ['uhr', 'tick', 'countdown'], church: ['glocke', 'kirchturm', 'läuteten'], wolf: ['wolf', 'kojote'], owl: ['eule'], birds: ['vögel', 'vogel', 'zwitscher', 'papagei'], waves: ['meer', 'wellen', 'brandung', 'strand', 'hafen'], fire: ['feuer', 'kamin', 'kerze', 'flamme', 'lagerfeuer'], glass: ['glas', 'scherben', 'zerbr'], magic: ['magie', 'zauber', 'runen', 'amulett', 'fee', 'leuchten'], sword: ['schwert', 'klinge'], ghost: ['geist', 'dunkelheit', 'wesen', 'schatten'], gallop: ['pferd', 'ritt', 'galopp', 'herde'], phone: ['telefon', 'handy', 'klingelte', 'anruf'], typewriter: ['schrieb', 'akte', 'brief'], applause: ['applaus', 'applaudier'], boing: ['schwein', 'sprung'], spaceship: ['raumschiff', 'signal', 'station', 'androide'], kiss: ['kuss', 'liebe', 'hand nahm'], splash: ['brunnen', 'wasser', 'platsch'], drone: ['angst', 'kälte', 'stille'] };
 
 const S = { settings: { ...DEF_SETTINGS, ...load('mbyou.settings', {}) }, stories: load('mbyou.stories', []), cur: null, draft: null, stack: [], reading: null, paused: false };
-S.settings.ai = normalizeAI(S.settings.ai || {}); S.settings.tts = { ...DEF_SETTINGS.tts, ...(S.settings.tts || {}) };
+S.settings.ai = normalizeAI(S.settings.ai || {}); S.settings.tts = { ...DEF_SETTINGS.tts, ...(S.settings.tts || {}) }; S.settings.sp = { ...SP.SP_DEFAULTS, ...(S.settings.sp || {}) };
+const spCfg = () => ({ ...S.settings.sp, key: S.settings.ai.keys?.gemini || '' });
 const saveSettings = () => save('mbyou.settings', S.settings);
 const saveStories = () => save('mbyou.stories', S.stories);
 const story = () => S.stories.find((x) => x.id === S.cur);
@@ -187,8 +190,8 @@ VIEWS.reader = (scrollTo) => {
   const bookMode = S.settings.viewMode === 'book';
   topbar(`${backBtn()}<h1>${esc(s.title)}</h1><button class="ib" data-act="viewMode" aria-label="Ansicht wechseln" title="${bookMode ? 'Scroll-Ansicht' : 'Buch-Ansicht (umblättern)'}">${icon(bookMode ? 'length' : 'book')}</button><button class="ib" data-act="more" aria-label="Mehr">${icon('more')}</button>`);
   renderStory(typeof scrollTo === 'string' ? scrollTo : null);
-  $('#toolbar').classList.remove('hidden');
-  $('#toolbar').innerHTML = [['read', 'play', 'Vorlesen'], ['music', 'music', 'Musik'], ['cont', 'plus', 'Weiter'], ['design', 'palette', 'Design'], ['bookx', 'book', 'Buch'], ['save', 'save', 'Speichern']].map(([a, i, l]) => `<button class="tool" data-act="${a}" id="tb_${a}">${icon(i)}${l}</button>`).join('');
+  $('#toolbar').classList.remove('hidden'); if (S.settings.sp.engine !== 'device') setTimeout(() => SP.preload(), 800);
+  $('#toolbar').innerHTML = [['read', 'play', 'Vorlesen'], ['music', 'music', 'Klang'], ['cont', 'plus', 'Weiter'], ['design', 'palette', 'Design'], ['bookx', 'book', 'Buch'], ['save', 'save', 'Speichern']].map(([a, i, l]) => `<button class="tool" data-act="${a}" id="tb_${a}">${icon(i)}${l}</button>`).join('');
   updateReadBtn();
 };
 
@@ -283,8 +286,8 @@ function passageSheet(ci, pi) {
     };
     const showTxt = () => {
       body.innerHTML = `<textarea class="inp" id="ptxt" style="min-height:200px">${esc(p.text)}</textarea><div class="row" style="margin-top:12px"><button class="btn ghost" id="pDel">${icon('trash')} Absatz löschen</button><button class="btn grow" id="pSave">Speichern</button></div>`;
-      $('#pSave', body).onclick = () => { p.text = $('#ptxt', body).value; persist(); closeSheet(); renderStory(); };
-      $('#pDel', body).onclick = () => { s.chapters[ci].paras.splice(pi, 1); persist(); closeSheet(); renderStory(`#ch${ci}`); };
+      $('#pSave', body).onclick = () => { p.text = $('#ptxt', body).value; delete s.chapters[ci].regie; persist(); closeSheet(); renderStory(); };
+      $('#pDel', body).onclick = () => { s.chapters[ci].paras.splice(pi, 1); delete s.chapters[ci].regie; persist(); closeSheet(); renderStory(`#ch${ci}`); };
     };
     const showGo = () => { body.innerHTML = `<button class="btn block gold" id="rdHere">${icon('play')} Ab hier vorlesen</button>`; $('#rdHere', body).onclick = () => { closeSheet(); startReading(ci, pi); }; };
     const map = { img: showImg, sfx: showSfx, txt: showTxt, go: showGo }; bindTabs(sh, (k) => map[k]()); showImg();
@@ -297,7 +300,8 @@ const RD = { timers: new Set(), cps: 14 };
 function startReading(ci = 0, pi = 0) {
   stopReading(); const s = story(); const token = {}; S.reading = token; S.paused = false; S.pos = { ci, pi }; updateReadBtn();
   AU.initAudio(); if (S.settings.autoMusic && !AU.musicPlaying()) AU.playMusic(GENRES[s.genres[0]]?.music || S.settings.track);
-  AU.duckMusic(true); TTS.keepAwake(true); const T = { ...DEF_SETTINGS.tts, ...S.settings.tts };
+  AU.duckMusic(true); TTS.keepAwake(true); if (S.settings.sp.engine !== 'device') return performBook(s, token, ci, pi);
+  const T = { ...DEF_SETTINGS.tts, ...S.settings.tts };
   // Ablaufliste: Kapitelüberschrift, Pausen, Absätze – wird lückenlos in die Sprachwarteschlange gespeist
   const items = [];
   for (let c = ci; c < s.chapters.length; c++) {
@@ -333,6 +337,28 @@ function startReading(ci = 0, pi = 0) {
   };
   if (!items.length) return finish(true); feed();
 }
+// Hörspiel: eigene Sprecherstimmen mit Rollen und Ausdruck; Umblättern satzgenau
+function performBook(s, token, ci, pi) {
+  const cfg = spCfg(); const live = () => S.reading === token; let lastKey = null;
+  const end = () => { if (!live()) return false; stopReading(); return true; };
+  SP.play(s, ci, pi, cfg, {
+    onWait: (on) => { if (live()) speakerBar(on ? { wait: true } : null); },
+    onNote: (t) => toast(t, 6000),
+    onError: (e) => { if (end()) { snd('error'); toast(e.message, 7000); } },
+    onEnd: () => { if (end()) { toast('Ende der Geschichte. ✨'); snd('done'); } },
+    onMark: (it, d) => {
+      if (!live()) return; speakerBar({ who: it.head ? null : it.who, v: it.v, mood: it.q ? it.mood : null });
+      if (it.head) { if (BK) { if (cfg.autoFlip) goPage(BK.L.paraPage[it.key], cfg); } else $(`#ch${it.ci}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+      S.pos = { ci: it.ci, pi: it.pi };
+      if (it.key !== lastKey) { lastKey = it.key; const para = s.chapters[it.ci].paras[it.pi]; if (S.settings.autoSfx) (para.sfx || []).forEach((k, n) => setTimeout(() => live() && AU.playSfx(k), n * 700));
+        if (BK) BK.setHL(it.key); else { $$('.p.reading').forEach((x) => x.classList.remove('reading')); const el = $(`.p[data-ci="${it.ci}"][data-pi="${it.pi}"]`); el?.classList.add('reading'); el?.scrollIntoView({ behavior: 'smooth', block: 'center' }); } }
+      if (BK && cfg.autoFlip) { const segs = BK.L.segs[it.key] || []; let off = 0; const pages = segs.map((g) => { const o = off; off += g.text.length + 1; return { page: g.page, off: o }; }); if (!pages.length) return;
+        let pg = pages[0].page; pages.forEach((g) => { if (it.a >= g.off - 3) pg = g.page; else if (g.off < it.b - 2) { const tm = setTimeout(() => { RD.timers.delete(tm); if (live()) goPage(g.page, cfg); }, (d * (g.off - it.a) / (it.b - it.a)) * 1000); RD.timers.add(tm); } }); goPage(pg, cfg); }
+    },
+  });
+}
+function speakerBar(o) { let b = $('#spk'); if (!o) return; if (!b) { b = document.createElement('div'); b.id = 'spk'; document.body.appendChild(b); } if (o.off) { b.remove(); return; }
+  b.className = o.wait ? 'wait' : 'on'; b.textContent = o.wait ? 'Die Sprecher machen sich bereit …' : (o.who || 'Erzählstimme') + (o.mood && o.mood !== 'neutral' ? ' · ' + SP.MOODS[o.mood].name : ''); }
 // Nicht blockierendes Umblättern (Sprache läuft dabei weiter)
 function goPage(page, T) {
   if (!BK || page === undefined || page === null) return; const f = BK.flip;
@@ -340,7 +366,7 @@ function goPage(page, T) {
   if (f.isBusy()) { const tm = setTimeout(() => { RD.timers.delete(tm); goPage(page, T); }, 120); RD.timers.add(tm); return; }
   if (page === f.current + 1) f.next(T?.flipMs || 620, T?.flipSound === false); else f.goTo(page, false);
 }
-function stopReading() { if (!S.reading) return; S.reading = null; S.paused = false; RD.timers.forEach(clearTimeout); RD.timers.clear(); TTS.keepAwake(false); TTS.stopSpeak(); AU.duckMusic(false); $$('.p.reading').forEach((x) => x.classList.remove('reading')); if (BK) BK.setHL(null); updateReadBtn(); }
+function stopReading() { if (!S.reading) return; S.reading = null; S.paused = false; RD.timers.forEach(clearTimeout); RD.timers.clear(); TTS.keepAwake(false); SP.stop(); speakerBar({ off: true }); TTS.stopSpeak(); AU.duckMusic(false); $$('.p.reading').forEach((x) => x.classList.remove('reading')); if (BK) BK.setHL(null); updateReadBtn(); }
 
 /* ---------- Aktionen ---------- */
 const ACTS = {
@@ -407,15 +433,15 @@ async function writeMissing(s, ui, signal) {
   }
   ui.bar(1);
 }
-async function aiRun(s, fn) {
+async function aiRun(s, fn, keep = false) {
   const ac = new AbortController(); const ui = progressUI('Der KI-Autor plant …'); ui.onCancel(() => ac.abort()); TTS.keepAwake(true); snd('magic');
   try { await fn(ui, ac.signal); snd('done'); return true; }
   catch (e) {
     console.error(e); ui.close(); TTS.keepAwake(false); snd('error');
     if (ac.signal.aborted) { toast('Abgebrochen – bereits geschriebene Kapitel sind gespeichert. Weiter über ⋯ › „Fehlende Kapitel schreiben“.', 6000); return false; }
-    const missing = s.plan ? s.plan.chapters.length - s.chapters.length : 0;
+    const missing = keep ? 0 : s.plan ? s.plan.chapters.length - s.chapters.length : 0;
     const again = await askRetry(e.message || 'Fehler beim Schreiben', missing, s.plan?.chapters.length || 0);
-    if (again) return aiRun(s, missing && s.plan ? (ui2, sig) => writeMissing(s, ui2, sig) : fn);
+    if (again) return aiRun(s, missing && s.plan ? (ui2, sig) => writeMissing(s, ui2, sig) : fn, keep);
     return false;
   }
   finally { TTS.keepAwake(false); ui.close(); }
@@ -531,9 +557,9 @@ function moreSheet() {
 }
 
 /* ---------- Musik & Vorlese-Einstellungen ---------- */
-async function musicSheet() {
+async function musicSheet(start = 'v') {
   const st = S.settings;
-  openSheet(`<h2>Klang & Stimme</h2>${tabs([['m', 'Begleitmusik'], ['v', 'Vorlesestimme']], 'm')}<div id="mb"></div>`, (sh) => {
+  openSheet(`<h2>Klang & Stimme</h2>${tabs([['v', 'Sprecher'], ['m', 'Begleitmusik']], start)}<div id="mb"></div>`, (sh) => {
     const body = $('#mb', sh);
     const showM = () => {
       const cur = AU.musicPlaying();
@@ -552,7 +578,34 @@ async function musicSheet() {
       bindRange(body, 'vMusic', (v) => { st.music = v; upd(); }, (v) => Math.round(v * 100) + '%'); bindRange(body, 'vDuck', (v) => { st.duckLevel = v; upd(); }, (v) => Math.round(v * 100) + '%'); bindRange(body, 'vSfx', (v) => { st.sfx = v; upd(); AU.playSfx('magic'); }, (v) => Math.round(v * 100) + '%');
       $('#aMusic', body).onchange = (e) => { st.autoMusic = e.target.checked; saveSettings(); }; $('#aSfx', body).onchange = (e) => { st.autoSfx = e.target.checked; saveSettings(); };
     };
-    const showV = async () => {
+    const showSp = () => {
+      const c = st.sp, s = story(); const gem = !!st.ai.keys?.gemini; const pct = (v) => Math.round(v * 100) + ' %';
+      const opts = (g, cur) => SP.VOICES.filter((v) => !g || v.g === g).map((v) => `<option value="${v.id}" ${v.id === cur ? 'selected' : ''}>${v.name} – ${v.desc}</option>`).join('');
+      const seg = `<div class="seg" id="spE" style="margin-bottom:8px">${[['mb', 'Eingebaut'], ['studio', 'Studio'], ['device', 'Handystimme']].map(([k, n]) => `<button data-k="${k}" class="${c.engine === k ? 'on' : ''}">${n}</button>`).join('')}</div>`;
+      const setE = () => $$('#spE button', body).forEach((b) => b.onclick = () => { c.engine = b.dataset.k; saveSettings(); stopReading(); SP.stop(); showSp(); });
+      if (c.engine === 'device') { body.innerHTML = seg + '<div id="dev"></div>'; setE(); showV($('#dev', body)); return; }
+      const cast = [...SP.buildCast(s, c.narrator).values()];
+      body.innerHTML = seg + `<p class="muted" style="font-size:12.5px;margin:0 0 12px">${c.engine === 'mb' ? 'Fest in MB You eingebaute Sprecher. Laufen ohne Internet und ohne Kosten.' : `Schauspielerische Sprecher über deinen Gemini-Schlüssel: sie flüstern, lachen und zittern hörbar. Braucht Internet, der Text geht an Google, und je nach Tarif entstehen Kosten. Gehörtes bleibt auf dem Gerät gespeichert.${gem ? '' : ' <b>Es fehlt noch der Gemini-Schlüssel (Einstellungen › KI-Autor).</b>'}`}</p>
+        <label class="f"><span>Erzählstimme</span><div class="row"><select class="inp grow" id="spN"><optgroup label="Weiblich">${opts('f', c.narrator)}</optgroup><optgroup label="Männlich">${opts('m', c.narrator)}</optgroup></select><button class="btn ghost small" id="spT" aria-label="Erzählstimme anhören">${icon('play')}</button></div></label>
+        <label class="row" style="margin:4px 0"><input type="checkbox" id="spR" ${c.roles ? 'checked' : ''}> <span>Figuren mit eigener Stimme sprechen lassen (Männer und Frauen)</span></label>
+        <label class="row" style="margin:4px 0 12px"><input type="checkbox" id="spM" ${c.moods ? 'checked' : ''}> <span>Mit Gefühl sprechen (flüstern, rufen, trauern, lachen …)</span></label>
+        ${c.engine === 'mb' ? range('spX', 'Stärke des Ausdrucks', 0.3, 1.5, 0.05, c.expr, pct) : ''}${range('spS', 'Sprechtempo', 0.7, 1.25, 0.01, c.rate, (v) => v.toFixed(2) + '×')}${range('spP', 'Pausenlänge', 0.4, 2, 0.05, c.pause, pct)}
+        <label class="row" style="margin:4px 0"><input type="checkbox" id="spF" ${c.autoFlip ? 'checked' : ''}> <span>Buch blättert beim Vorlesen mit</span></label><label class="row" style="margin:4px 0"><input type="checkbox" id="spFs" ${c.flipSound ? 'checked' : ''}> <span>Papiergeräusch beim Mitblättern</span></label>
+        ${c.engine === 'studio' ? `<label class="f" style="margin-top:12px"><span>Studio-Qualität</span><select class="inp" id="spQ">${SP.STUDIO_MODELS.map(([k, n]) => `<option value="${k}" ${k === c.studioModel ? 'selected' : ''}>${n}</option>`).join('')}</select></label><button class="btn ghost small" id="spC">Gespeicherte Aufnahmen löschen</button>` : ''}
+        <div class="sec-title">Besetzung dieses Buchs</div>${cast.map((x, i) => `<div class="castrow"><b>${esc(x.name)}</b><div class="row"><select class="inp" data-cg="${i}" style="width:92px" aria-label="Geschlecht"><option value="f" ${x.g === 'f' ? 'selected' : ''}>Frau</option><option value="m" ${x.g === 'm' ? 'selected' : ''}>Mann</option></select><select class="inp grow" data-cv="${i}" aria-label="Stimme">${opts(x.g, x.v)}</select><button class="btn ghost small" data-ct="${i}" aria-label="Anhören">${icon('play')}</button></div></div>`).join('') || '<p class="muted">Keine Figuren erkannt.</p>'}
+        ${st.ai.provider !== 'off' ? `<button class="btn block" id="spG" style="margin-top:12px">${icon('sparkle')} Rollen und Gefühle mit KI genau bestimmen</button><p class="muted" style="font-size:12px">Die KI liest das Buch und legt für jede wörtliche Rede fest, wer spricht und wie.${s.chapters.every((x) => x.regie) ? ' <b>Für dieses Buch erledigt.</b>' : ''}</p>` : ''}`;
+      setE(); const sv = () => { saveSettings(); }; const chk = (id, k) => ($(id, body).onchange = (e) => { c[k] = e.target.checked; sv(); });
+      const test = async (v, txt, m) => { stopReading(); AU.duckMusic(true); try { await SP.sample(txt, v, m, spCfg(), { onEnd: () => AU.duckMusic(false) }); } catch (e) { AU.duckMusic(false); if (e.name !== 'AbortError') toast(e.message, 6000); } };
+      $('#spN', body).onchange = (e) => { c.narrator = e.target.value; sv(); showSp(); }; chk('#spR', 'roles'); chk('#spM', 'moods'); chk('#spF', 'autoFlip'); chk('#spFs', 'flipSound');
+      $('#spT', body).onclick = () => test(c.narrator, 'Der Wind strich leise durch die Gassen, und irgendwo schlug eine Tür. Niemand ahnte, dass diese Nacht alles verändern würde.', 'neutral');
+      if (c.engine === 'mb') bindRange(body, 'spX', (v) => { c.expr = v; sv(); }, pct); bindRange(body, 'spS', (v) => { c.rate = v; sv(); }, (v) => v.toFixed(2) + '×'); bindRange(body, 'spP', (v) => { c.pause = v; sv(); }, pct);
+      if ($('#spQ', body)) { $('#spQ', body).onchange = (e) => { c.studioModel = e.target.value; sv(); }; $('#spC', body).onclick = async () => { await SP.clearCache(); toast('Aufnahmen gelöscht.'); }; }
+      const put = (x, o) => { s.voices = { ...(s.voices || {}), [x.name]: { ...(s.voices?.[x.name] || {}), ...o } }; persist(); };
+      $$('[data-cg]', body).forEach((e) => e.onchange = () => { put(cast[e.dataset.cg], { g: e.value, v: undefined }); showSp(); }); $$('[data-cv]', body).forEach((e) => e.onchange = () => { const x = cast[e.dataset.cv]; x.v = e.value; put(x, { g: x.g, v: e.value }); });
+      $$('[data-ct]', body).forEach((b) => b.onclick = () => { const x = cast[b.dataset.ct]; test(x.v, `Ich bin ${x.name}. Hör mir gut zu, denn das hier ist auch meine Geschichte!`, 'happy'); });
+      if ($('#spG', body)) $('#spG', body).onclick = () => regieRun(s);
+    };
+    const showV = async (body) => {
       body.innerHTML = '<p class="muted">Lade Sprach-Engines …</p>';
       const { engines, current } = await TTS.getEngines(); const voices = await TTS.getVoices(); const T = (st.tts = { ...DEF_SETTINGS.tts, ...st.tts });
       const ql = (q) => (q >= 400 ? '★★★' : q >= 300 ? '★★' : '★');
@@ -568,7 +621,7 @@ async function musicSheet() {
         <div class="row"><button class="btn grow" id="vTest">${icon('mic')} Stimme testen</button>${TTS.isNative() ? `<button class="btn ghost" id="vSet">Android</button>` : ''}</div>
         ${TTS.isNative() ? `<button class="list-btn" id="vInst">${icon('plus')} Weitere / bessere Stimmen installieren</button>` : ''}
         <p class="muted" style="font-size:12px">Tipp: ★★★-Stimmen klingen am natürlichsten. Die Absätze werden lückenlos aneinandergereiht – die Pausen oben bestimmen allein den Rhythmus.</p>`;
-      $('#eng', body).onchange = async (e) => { T.engine = e.target.value; T.voice = ''; saveSettings(); if (TTS.isNative()) { toast('Engine wird geladen …'); await TTS.setEngine(T.engine); } showV(); };
+      $('#eng', body).onchange = async (e) => { T.engine = e.target.value; T.voice = ''; saveSettings(); if (TTS.isNative()) { toast('Engine wird geladen …'); await TTS.setEngine(T.engine); } showV(body); };
       $('#voice', body).onchange = (e) => { T.voice = e.target.value; saveSettings(); };
       const pct = (v) => Math.round(v * 100) + '%';
       bindRange(body, 'vRate', (v) => { T.rate = v; saveSettings(); }, (v) => v.toFixed(2) + '×'); bindRange(body, 'vPitch', (v) => { T.pitch = v; saveSettings(); }, (v) => v.toFixed(2)); bindRange(body, 'vVol', (v) => { T.volume = v; saveSettings(); }, pct);
@@ -577,8 +630,16 @@ async function musicSheet() {
       $('#vTest', body).onclick = async () => { AU.duckMusic(true); await TTS.speak(`Hallo, ich bin deine Vorlesestimme. Gemeinsam erzählen wir ${story()?.title ? '„' + story().title + '“' : 'deine Geschichte'}. Klingt das gut?`, T); AU.duckMusic(false); };
       if ($('#vSet', body)) $('#vSet', body).onclick = TTS.openTtsSettings; if ($('#vInst', body)) $('#vInst', body).onclick = TTS.installVoices;
     };
-    bindTabs(sh, (k) => (k === 'm' ? showM() : showV())); showM();
+    bindTabs(sh, (k) => (k === 'm' ? showM() : showSp())); if (start === 'm') showM(); else showSp();
   });
+}
+
+async function regieRun(s) {
+  closeSheet(); stopReading(); const ok = await aiRun(s, async (ui, signal) => {
+    ui.title('Die Regie liest das Buch …'); const cfg = { ...S.settings.ai, _onStatus: (t) => ui.note(t) }; const names = [...SP.buildCast(s, S.settings.sp.narrator).keys()];
+    for (let i = 0; i < s.chapters.length; i++) { const ch = s.chapters[i]; if (ch.regie && ch.regie.n === ch.paras.length) continue; ui.status(`Kapitel ${i + 1} von ${s.chapters.length}: „${ch.title}“`); ui.bar(i / s.chapters.length); const q = listQuotes(ch); const list = [];
+      for (let k = 0; k < q.length; k += 80) list.push(...await aiRegie(cfg, s, i, q.slice(k, k + 80), names, Object.keys(SP.MOODS), signal)); ch.regie = { n: ch.paras.length, list }; saveStories(); }
+    ui.bar(1); }, true); if (ok) toast('Besetzung steht. Bühne frei!', 4000);
 }
 
 /* ---------- Design ---------- */
@@ -744,7 +805,7 @@ VIEWS.settings = () => {
       <p class="muted" style="margin-top:0;font-size:13px">Ohne KI arbeitet MB You komplett offline mit dem eingebauten Erzähler. Mit KI entstehen frei formulierte, individuelle Geschichten. Dein Schlüssel bleibt nur auf diesem Gerät.</p>
       <label class="f"><span>KI-Anbieter</span><select class="inp" id="aiP"><option value="off">Aus – Offline-Erzähler</option>${Object.entries(PROVIDERS).map(([k, p]) => `<option value="${k}">${p.name}${k === 'gemini' ? ' (empfohlen)' : ''}</option>`).join('')}</select></label>
       <div id="aiFields"></div></div>
-    <div class="sec-title">Vorlesen</div><div class="card"><p class="muted" style="margin-top:0;font-size:13px">MB You nutzt die Sprach-Engines deines Geräts. Zusätzlich installierte Engines wie <b>MB Speaker</b> werden automatisch erkannt und sind im Leser unter <b>Musik › Vorlesestimme</b> auswählbar.</p>
+    <div class="sec-title">Vorlesen</div><div class="card"><p class="muted" style="margin-top:0;font-size:13px">MB You hat eigene, fest eingebaute Sprecher. Auswahl, Besetzung und Ausdruck stellst du im Leser unter <b>Klang › Sprecher</b> ein. Handystimmen wie <b>MB Speaker</b> sind dort weiter wählbar.</p>
       ${TTS.isNative() ? `<button class="btn ghost small" id="ttsSet">Android-Sprachausgabe öffnen</button>` : ''}</div>
     <div class="sec-title">Daten</div><div class="card"><div class="kv"><span>Gespeicherte Geschichten</span><b>${S.stories.length}</b></div><div class="kv"><span>Version</span><b>${VERSION}</b></div>
       <button class="btn ghost small" id="wipe" style="margin-top:12px;color:var(--danger)">Alle Geschichten löschen</button></div>`;
@@ -780,7 +841,7 @@ VIEWS.about = () => {
       ${ORN.replace('class="orn"', 'class="orn" style="color:var(--gold)"')}
       <p class="muted" style="line-height:1.6;margin:0 6px">Konzeption, Gestaltung und Programmierung von <b>MB You – Deine Geschichte</b>. Wie in der Bionik, die von der Natur lernt, lernt MB You von dir: Aus wenigen Worten wächst eine Geschichte, die so einzigartig ist wie der Mensch, um den sie sich dreht.</p></div>
     <div class="card"><div class="kv"><span>App</span><b>MB You – Deine Geschichte</b></div><div class="kv"><span>Version</span><b>${VERSION}</b></div><div class="kv"><span>Entwickler</span><b>Michael Benter</b></div><div class="kv"><span>Studio</span><b>Bionik – Software</b></div><div class="kv" style="border:0"><span>Genres</span><b>${Object.keys(GENRES).length}</b></div></div>
-    <div class="card muted" style="font-size:12.5px;line-height:1.55">Alle Grafiken, Texturen, Rahmen, Soundeffekte und die sechs Begleitmusiken werden live auf deinem Gerät erzeugt. Schriften: Open-Font-License (Google Fonts via Fontsource). 3D: three.js (MIT).</div>`;
+    <div class="card muted" style="font-size:12.5px;line-height:1.55">Alle Grafiken, Texturen, Rahmen, Soundeffekte und die sechs Begleitmusiken werden live auf deinem Gerät erzeugt. Sprecherstimmen: Supertonic 3 (Supertone Inc.) mit sherpa-onnx (Apache 2.0). Schriften: Open-Font-License (Google Fonts via Fontsource). 3D: three.js (MIT).</div>`;
 };
 
 /* ---------------- Start ---------------- */

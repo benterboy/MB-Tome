@@ -8,6 +8,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(MBSpeechPlugin.class);
+        registerPlugin(MBVoicePlugin.class);
         super.onCreate(savedInstanceState);
         // Splash-Jingle & Musik ohne vorheriges Antippen erlauben
         WebSettings ws = getBridge().getWebView().getSettings();

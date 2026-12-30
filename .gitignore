@@ -2,3 +2,7 @@ node_modules/
 out/
 *.jks
 .DS_Store
+
+# Sprecherstimme (lädt tools/fetch-voice.sh)
+android/app/src/main/assets/voice/
+android/app/libs/*.aar

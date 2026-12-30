@@ -58,6 +58,8 @@ export function initAudio() {
   return ctx;
 }
 export const audioCtx = () => A.ctx;
+// Sprecherweg: etwas Wärme, Präsenz für Deutlichkeit, sanfte Kompression
+export function voiceOut() { if (A.voice) return A.voice; const c = initAudio(); const g = c.createGain(); g.gain.value = 1.5; const w = c.createBiquadFilter(); w.type = 'peaking'; w.frequency.value = 180; w.Q.value = 0.8; w.gain.value = 1.5; const pr = c.createBiquadFilter(); pr.type = 'peaking'; pr.frequency.value = 3200; pr.Q.value = 0.7; pr.gain.value = 1.5; const k = c.createDynamicsCompressor(); k.threshold.value = -20; k.ratio.value = 2.5; k.attack.value = 0.008; k.release.value = 0.18; g.connect(w).connect(pr).connect(k).connect(A.master); A.voice = g; return g; }
 export function audioReady() { return A.ctx && A.ctx.state === 'running'; }
 
 export function setVolumes(s) {

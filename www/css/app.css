@@ -165,3 +165,6 @@ textarea.inp{min-height:90px;resize:vertical;line-height:1.5}
 .seg button svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;vertical-align:-3px;margin-right:4px}
 .toolbar .tool{min-width:48px;font-size:10px}
 button.pageinfo{border:0;background:rgba(20,14,9,.55);border-radius:999px;padding:4px 12px;left:50%;right:auto;transform:translateX(-50%);pointer-events:auto;cursor:pointer;font-family:var(--ui)}
+#spk{position:fixed;left:50%;top:calc(70px + var(--safe-top));transform:translateX(-50%);z-index:25;background:rgba(15,20,30,.86);color:#f3dfa6;border-radius:999px;padding:7px 15px;font-size:12.5px;pointer-events:none;max-width:86vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#spk.wait{animation:spw 1.4s ease-in-out infinite}@keyframes spw{50%{opacity:.55}}@media(prefers-reduced-motion:reduce){#spk.wait{animation:none}}
+.castrow{padding:10px 0;border-bottom:1px solid var(--line)}.castrow b{display:block;margin-bottom:6px;font-size:14px}.castrow .row{gap:6px}
