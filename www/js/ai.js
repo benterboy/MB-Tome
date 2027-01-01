@@ -288,26 +288,28 @@ Ist in diesem Kapitel nichts zu ändern, antworte nur:
 }
 // Kleines Modell: erst Absatz für Absatz prüfen (ja/nein), dann nur die betroffenen Stellen neu schreiben und das Ergebnis noch einmal prüfen
 const LREV = 'Du bist eine genaue deutsche Lektorin und Kinderbuch- und Romanautorin. Du schreibst klares, fehlerfreies, natürliches Deutsch mit einfachen Sätzen und gebräuchlichen Wörtern.';
-async function localFind(cfg, job, paras, signal) {
-  const user = `NEUE REGELN FÜR DAS BUCH:\n${job.rules.map((r) => '- ' + r).join('\n')}\n\nABSÄTZE:\n${paras.map((t, k) => `[${k + 1}] ${t}`).join('\n\n')}\n\nPrüfe jeden Absatz einzeln: Verstößt er gegen eine der neuen Regeln, oder bezieht er sich auf etwas, das nach den Regeln gar nicht geschehen sein kann (jemand antwortet darauf, denkt daran zurück, befolgt es oder weiß es daher)?\nAntworte für jeden Absatz mit genau einer Zeile, sonst nichts:\n1: ja oder nein, mit höchstens sechs Wörtern Grund`;
-  const t = await call({ ...cfg, temp: 0.1 }, LREV, user, 60 + paras.length * 30, null, signal); const hit = new Set();
-  t.split('\n').forEach((l) => { const m = l.match(/^\W*(\d+)\W+\s*(ja|nein)\b/i); if (m && /ja/i.test(m[2]) && +m[1] >= 1 && +m[1] <= paras.length) hit.add(+m[1] - 1); }); return hit;
+async function localBad(cfg, job, before, text, signal) {
+  const user = `In einem Buch gelten diese Regeln:\n${job.rules.map((r) => '- ' + r).join('\n')}\n${before ? `\nDAVOR STEHT: ${before.slice(-350)}\n` : ''}\nABSATZ:\n${text}\n
+Muss der ABSATZ wegen der Regeln umgeschrieben werden? „ja“, wenn er eine Regel verletzt, wenn jemand auf etwas antwortet oder reagiert, das davor gar nicht steht, oder wenn sich jemand an etwas erinnert, das nach den Regeln nie geschehen ist. „nein“, wenn er so stehen bleiben kann.
+Antworte mit genau einem Wort: ja oder nein`;
+  return /^\W*ja\b/i.test(await call({ ...cfg, temp: 0.05 }, LREV, user, 12, null, signal));
 }
 async function localRevise(cfg, story, job, i, signal, onText) {
-  const ch = story.chapters[i], T = ch.paras.map((p) => p.text); const hit = new Set();
-  for (let a = 0; a < T.length;) { let b = a, w = 0; while (b < T.length && b - a < 6 && (b === a || w + words(T[b]) < 420)) w += words(T[b++]); (await localFind(cfg, job, T.slice(a, b), signal)).forEach((k) => hit.add(a + k)); a = b; }
-  const out = []; const list = [...hit].sort((a, b) => a - b);
-  for (let k = 0; k < list.length;) {
-    let e = k; while (e + 1 < list.length && list[e + 1] === list[e] + 1 && e - k < 3) e++; const from = list[k], to = list[e]; k = e + 1; const old = T.slice(from, to + 1); const before = (out.at(-1)?.to === from - 1 ? out.at(-1).paras.at(-1) : T[from - 1]) || '', after = T[to + 1] || '';
+  const ch = story.chapters[i], T = ch.paras.map((p) => p.text); const out = []; let prev = (story.chapters[i - 1]?.paras || []).at(-1)?.text || '';
+  for (let k = 0; k < T.length;) {
+    cfg._onStatus && cfg._onStatus(`Absatz ${k + 1} von ${T.length} wird geprüft …`);
+    if (!(await localBad(cfg, job, prev, T[k], signal))) { prev = T[k++]; continue; }
+    const from = k; let to = k; while (to + 1 < T.length && to - from < 3 && await localBad(cfg, job, T[to], T[to + 1], signal)) to++; k = to + 1; const old = T.slice(from, to + 1); const before = prev, after = T[to + 1] || '';
     const size = old.reduce((n, t) => n + words(t), 0); let text = null, still = true;
     const facts = (await call({ ...cfg, temp: 0.1 }, LREV, `Aus einem Buch:\n${before ? before.slice(-300) + '\n' : ''}>>>\n${old.join('\n\n')}\n<<<\n\nNenne in höchstens vier Stichpunkten, was der Leser zwischen >>> und <<< für die weitere Handlung erfährt (Orte, Gegenstände, Ziele, Entscheidungen, Ereignisse). Schreib nur die Tatsache, nicht wer sie gesagt hat. Gibt es nichts Wichtiges, schreibe: nichts`, 160, null, signal)).trim();
     for (let r = 0; r < 3 && still; r++) {
       const user = `Im Buch „${story.title}“ gilt jetzt:\n${job.rules.map((x) => '- ' + x).join('\n')}\n${job.todo[i] ? `Für dieses Kapitel: ${job.todo[i]}\n` : ''}${before ? `\nDAVOR STEHT (bleibt):\n${before.slice(-500)}\n` : ''}\nDIESE STELLE PASST NICHT MEHR:\n${old.join('\n\n')}\n${after ? `\nDANACH STEHT (bleibt):\n${after.slice(0, 400)}\n` : ''}
 ${/^\W*nichts\W*$/i.test(facts) ? '' : `\nDAS MUSS DER LESER HIER WEITERHIN ERFAHREN:\n${facts}\n`}
 Schreibe nur die mittlere Stelle neu, so dass sie zu den Regeln passt. Streiche, was nicht mehr möglich ist. Alles unter „muss der Leser weiterhin erfahren“ kommt ausdrücklich vor, auf dem Weg, den die Regeln nennen. Alles andere, was in der Stelle geschieht (Handlungen, Funde, Entscheidungen, Gefühle), bleibt erhalten und wird wieder erzählt. Behalte Personen, Ort, Zeitform und Erzählweise. Länge: etwa ${size} Wörter. Erkläre die Regel nicht im Text.${r ? ' Achtung: Dein letzter Versuch verstieß noch gegen die Regeln.' : ''}\nGib nur den neuen Text aus, Absätze durch eine Leerzeile getrennt.`;
-      const ps = toParas((await call(cfg, LREV, user, Math.round(size * 3) + 300, onText, signal)).trim()).map((p) => p.text.replace(/^\[\d+\]\s*/, '')); if (!ps.length) continue; if (r < 2 && size > 25 && ps.reduce((n, t) => n + words(t), 0) < size * 0.55) { text = text || ps; continue; } text = ps; still = (await localFind(cfg, job, ps, signal)).size > 0;
+      const ps = toParas((await call(cfg, LREV, user, Math.round(size * 3) + 300, onText, signal)).trim()).map((p) => p.text.replace(/^\[\d+\]\s*/, '')); if (!ps.length) continue; if (r < 2 && size > 25 && ps.reduce((n, t) => n + words(t), 0) < size * 0.55) { text = text || ps; continue; } text = ps; still = false; for (let q = 0; q < ps.length && !still; q++) still = await localBad(cfg, job, q ? ps[q - 1] : before, ps[q], signal);
     }
-    if (text) out.push({ from, to, paras: text }); if (still) (job.open = job.open || []).push({ chapter: i + 1, problem: `Bitte die Stelle ab „${(text || old)[0].slice(0, 60)}…“ prüfen.` });
+    if (text) { out.push({ from, to, paras: text }); prev = text.at(-1); } else prev = T[to];
+    if (still) (job.open = job.open || []).push({ chapter: i + 1, problem: `Bitte die Stelle ab „${(text || old)[0].slice(0, 60)}…“ prüfen.` });
   }
   return out;
 }

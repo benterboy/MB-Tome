@@ -6,7 +6,7 @@ jobs:
   probe:
     runs-on: ubuntu-latest
     timeout-minutes: 80
-    strategy: { fail-fast: false, matrix: { m: [E4B], a: [aendern, 'aendern 2', schreiben] } }
+    strategy: { fail-fast: false, matrix: { m: [E4B], a: [aendern, "aendern 3", 'aendern 2'] } }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
