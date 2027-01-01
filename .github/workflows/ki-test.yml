@@ -1,7 +1,7 @@
 name: KI auf dem Handy prüfen
 on:
   workflow_dispatch:
-  push: { paths: ['tools/ki-*', '.github/workflows/ki-test.yml'] }
+  push: { paths: ['www/js/ai.js', 'tools/ki-*', '.github/workflows/ki-test.yml'] }
 jobs:
   probe:
     runs-on: ubuntu-latest
