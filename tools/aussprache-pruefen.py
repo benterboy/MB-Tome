@@ -20,4 +20,14 @@ for r in rows:
         w = r[0][10:]
         for st in (4, 6, 8, 12, 16): h = probe(w, st); print('ERG', w, f'@{st}', sum(N(x) == N(w) for x in h), ' | '.join(h), sep='\t', flush=True)
         continue
+    if r[0] == '#satz': # alle zehn Stimmen in ganzen Sätzen
+        for v in r[2:] and r[1:]:
+            for q in ('Das {} gefiel ihm sofort.', 'Im hellen Licht war das {} gut zu sehen.', 'Sie dachte lange an {} und lächelte.', '{} war das erste, was sie sah.', 'Draußen gab es nichts als {}.'):
+                h = [hear(q.replace('{}', v), sid) for sid in range(10)]; print('ERG', '#' + r[1], q.replace('{}', v), sum(N(r[1]) in N(x) for x in h), ' | '.join(x for x in h if N(r[1]) not in N(x)), sep='\t', flush=True)
+        continue
+    if len(r) == 1: # Wortschatz: zwei Stimmen genügen, um Auffälliges zu finden
+        h = []
+        for sid in (3, 8): t = hear(f'Sie sagte das Wort {r[0]}, ganz leise.', sid); m = re.search(r'Wort(.*?)ganz', t, re.I); h.append((m[1] if m else t).strip(' ,."„“'))
+        if sum(N(x) == N(r[0]) for x in h) < 2: print('ERG', r[0], r[0], sum(N(x) == N(r[0]) for x in h), ' | '.join(h), sep='\t', flush=True)
+        continue
     for v in r: h = probe(v); print('ERG', r[0], v, sum(N(x) == N(r[0]) for x in h), ' | '.join(h), sep='\t', flush=True)
