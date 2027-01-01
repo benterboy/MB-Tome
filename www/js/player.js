@@ -1,3 +1,4 @@
+import { later } from './uhr.js';
 // Eigenes Format „.mbyou.html“: ein eigenständiges Hörbuch-Buch, das auf jedem Handy im Browser läuft –
 // mit realistischem Umblättern, Vorlesen (Gerätestimme), Begleitmusik und Soundeffekten. Lässt sich in MB You wieder importieren.
 import { layoutBook, drawPage, printOpts } from './book.js';
@@ -8,7 +9,7 @@ const strip = (src) => src.replace(/^export\s+(?=(async\s+)?function|const|let|c
 export async function buildPlayer(story, photo, onProgress) {
   const o = { ...printOpts(story), w: 900, h: 1276, fs: 31, margin: 82 }; const L = layoutBook(story, o);
   const pages = [];
-  for (let i = 0; i < L.pages.length; i++) { pages.push(drawPage(L, i, story, o, photo).toDataURL('image/jpeg', 0.8)); onProgress && onProgress((i + 1) / L.pages.length); await new Promise((r) => setTimeout(r, 0)); }
+  for (let i = 0; i < L.pages.length; i++) { pages.push(drawPage(L, i, story, o, photo).toDataURL('image/jpeg', 0.8)); onProgress && onProgress((i + 1) / L.pages.length); await later(0); }
   // Vorlese-Segmente: Text je Seite, damit beim Vorlesen exakt umgeblättert wird
   const segs = [];
   story.chapters.forEach((ch, ci) => {

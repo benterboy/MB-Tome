@@ -1,6 +1,7 @@
 // KI-Autor: plant die Geschichte zuerst (Figuren, Kausalkette, Kapitelplan) und schreibt dann jedes Kapitel einzeln,
 // mit dem vollständigen Plan und dem wörtlichen Ende des Vorkapitels – für lange, schlüssige, folgerichtige Bücher.
 import { GENRES, STYLES } from './genres.js';
+import { later } from './uhr.js';
 
 export const PROVIDERS = {
   local: { name: 'KI auf dem Handy (kostenlos)', keyHint: '', keyUrl: '', models: ['gemma-4-E4B-it'] },
@@ -87,7 +88,7 @@ async function callOnce(cfg, system, user, maxTokens, onText, signal, json) {
 const transient = (e) => { e.transient = true; return e; };
 const FALLBACK = { local: [], gemini: ['gemini-3.7-flash', 'gemini-3.5-flash', 'gemini-2.5-flash'], anthropic: ['claude-sonnet-5-5', 'claude-haiku-5-5'], openai: [], custom: [] };
 const WAITS = [5, 10, 20, 30, 45, 60, 90];
-const sleep = (sec, signal, tick) => new Promise((res, rej) => { let left = sec; tick && tick(left); const iv = setInterval(() => { if (signal?.aborted) { clearInterval(iv); rej(new DOMException('Abgebrochen', 'AbortError')); return; } left--; tick && tick(left); if (left <= 0) { clearInterval(iv); res(); } }, 1000); });
+const sleep = async (sec, signal, tick) => { for (let left = Math.ceil(sec); left > 0; left--) { tick && tick(left); await later(1000, signal); } };
 // Robuster Aufruf: automatische Wiederholung bei Überlastung/Netzproblemen, optional Ausweichmodell
 async function call(cfg, system, user, maxTokens, onText, signal, json = false) {
   const first = modelOf(cfg); const all = [first, ...(cfg.autoFallback === false ? [] : (FALLBACK[cfg.provider] || []).filter((m) => m !== first))]; const free = all.filter((m) => !(spent.get(m) > Date.now())); const models = free.length ? free : [first];

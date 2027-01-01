@@ -237,6 +237,43 @@ public class MBSpeechPlugin extends Plugin implements TextToSpeech.OnInitListene
         JSObject r = new JSObject(); r.put("uri", uri.toString()); r.put("name", shown); r.put("bytes", total); call.resolve(r);
     }
 
+    /** Ohne Nachfrage speichern: Ton unter Musik › MB You, alles andere unter Downloads › MB You. Geht auch bei ausgeschaltetem Bildschirm. */
+    @PluginMethod
+    public void saveDirect(PluginCall call) {
+        final String name = new File(call.getString("name", "MB_You_Datei")).getName(), mime = call.getString("mime", "application/octet-stream"); final File src = cacheFile(call.getString("path", name));
+        final boolean keep = Boolean.TRUE.equals(call.getBoolean("keep", false)), ton = mime.startsWith("audio/");
+        new Thread(() -> {
+            Uri uri = null; android.content.ContentResolver cr = getContext().getContentResolver();
+            try {
+                if (!src.exists()) throw new Exception("Datei fehlt"); long total = 0;
+                if (Build.VERSION.SDK_INT >= 29) {
+                    android.content.ContentValues v = new android.content.ContentValues(); v.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, name); v.put(android.provider.MediaStore.MediaColumns.MIME_TYPE, mime);
+                    v.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, (ton ? android.os.Environment.DIRECTORY_MUSIC : android.os.Environment.DIRECTORY_DOWNLOADS) + "/MB You"); v.put(android.provider.MediaStore.MediaColumns.IS_PENDING, 1);
+                    uri = cr.insert(ton ? android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI : android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, v); if (uri == null) throw new Exception("kein Speicherplatz zugewiesen");
+                } else { File d = new File(getContext().getExternalFilesDir(ton ? android.os.Environment.DIRECTORY_MUSIC : android.os.Environment.DIRECTORY_DOWNLOADS), "MB You"); d.mkdirs(); uri = Uri.fromFile(new File(d, name)); }
+                try (InputStream in = new FileInputStream(src); OutputStream os = Build.VERSION.SDK_INT >= 29 ? cr.openOutputStream(uri, "w") : new FileOutputStream(uri.getPath())) { byte[] b = new byte[65536]; int n; while ((n = in.read(b)) > 0) { os.write(b, 0, n); total += n; } os.flush(); }
+                String shown = name;
+                if (Build.VERSION.SDK_INT >= 29) {
+                    android.content.ContentValues v = new android.content.ContentValues(); v.put(android.provider.MediaStore.MediaColumns.IS_PENDING, 0); cr.update(uri, v, null, null);
+                    try (Cursor c = cr.query(uri, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) { if (c != null && c.moveToFirst()) shown = c.getString(0); } catch (Exception ignored) {}
+                }
+                if (!keep) src.delete();
+                JSObject r = new JSObject(); r.put("uri", uri.toString()); r.put("name", shown); r.put("bytes", total); r.put("folder", (ton ? "Musik" : "Downloads") + " › MB You"); call.resolve(r);
+            } catch (Exception e) { if (uri != null && Build.VERSION.SDK_INT >= 29) try { cr.delete(uri, null, null); } catch (Exception ignored) {} call.reject("Speichern fehlgeschlagen: " + e.getMessage()); }
+        }).start();
+    }
+
+    /** Gespeicherte Datei öffnen oder teilen. */
+    @PluginMethod
+    public void openSaved(PluginCall call) {
+        try {
+            Uri uri = Uri.parse(call.getString("uri", "")); String mime = call.getString("mime", "*/*"); boolean share = Boolean.TRUE.equals(call.getBoolean("share", false));
+            if ("file".equals(uri.getScheme())) uri = FileProvider.getUriForFile(getContext(), getContext().getPackageName() + ".fileprovider", new File(uri.getPath()));
+            Intent i = share ? new Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM, uri) : new Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime);
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION); i = Intent.createChooser(i, share ? "Teilen" : "Öffnen mit"); i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); getContext().startActivity(i); call.resolve();
+        } catch (Exception e) { call.reject("Dafür ist keine passende App installiert."); }
+    }
+
     @PluginMethod
     public void shareFile(PluginCall call) {
         try {

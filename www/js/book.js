@@ -1,3 +1,4 @@
+import { later } from './uhr.js';
 // Buchsatz: Layout (Umbruch, Seitenzuordnung jedes Absatzes) getrennt vom Zeichnen einzelner Seiten.
 // Wird für das Blätter-Buch auf dem Bildschirm, den PDF-Export und den MB-You-Player genutzt.
 import { canvas, texture, cover, backCover, illustration, fitText, free, TEXTURES } from './art.js';
@@ -135,7 +136,7 @@ export function renderBook(story, design, photo) { const o = printOpts(story); c
 export async function exportPDF(story, design, photo, onProgress) {
   const o = printOpts(story); const L = layoutBook(story, o); const { jsPDF } = window.jspdf;
   const doc = new jsPDF({ unit: 'mm', format: [148, 210], compress: true });
-  for (let i = 0; i < L.pages.length; i++) { if (i) doc.addPage([148, 210]); const c = drawPage(L, i, story, o, photo); doc.addImage(c.toDataURL('image/jpeg', 0.86), 'JPEG', 0, 0, 148, 210); free(c); onProgress && onProgress((i + 1) / L.pages.length); await new Promise((r) => setTimeout(r, 0)); }
+  for (let i = 0; i < L.pages.length; i++) { if (i) doc.addPage([148, 210]); const c = drawPage(L, i, story, o, photo); doc.addImage(c.toDataURL('image/jpeg', 0.86), 'JPEG', 0, 0, 148, 210); free(c); onProgress && onProgress((i + 1) / L.pages.length); await later(0); }
   doc.setProperties({ title: story.title, author: story.author?.name || '', creator: 'MB You – Deine Geschichte (Bionik-Software, Michael Benter)' });
   return { base64: doc.output('datauristring').split(',')[1], pages: L.pages.length };
 }

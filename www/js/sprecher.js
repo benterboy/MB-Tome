@@ -2,6 +2,7 @@
 // Zwei Ensembles mit gleicher Besetzung:
 //   'mb'     – fest eingebaute neuronale Stimmen (offline, natives Plugin MBVoice)
 //   'studio' – Studio-Sprecher über Gemini TTS (gespielte Emotionen, benötigt den Gemini-Schlüssel)
+import { later } from './uhr.js';
 import { VOICES, MOODS, voiceById, buildCast, direct, sentences, pronounce, paraKey, clean, castRecord, setLexicon } from './regie.js';
 import * as AU from './audio.js';
 
@@ -19,7 +20,7 @@ const b64buf = (b) => { const s = atob(b); const u = new Uint8Array(s.length); f
 /* Wärme-Steuerung: 'cool' = kühl & sparsam, 'auto' = regelt selbst nach Gerätetemperatur, 'power' = höchste Güte */
 export const HEAT = { cool: { steps: 5, threads: 1, buf: 40, rest: 0.9 }, auto: { steps: 8, threads: 2, buf: 30, rest: 0.25 }, power: { steps: 12, threads: 4, buf: 25, rest: 0 } };
 let thermal = 0, slow = 0; export const temperature = () => thermal; // Android: 0 normal … 2 warm, 3 heiß, 4+ kritisch
-const rest = (ms, p) => new Promise((r) => { const h = setTimeout(r, ms); p?.timers?.add(h); });
+const rest = (ms) => later(ms);
 async function synthMB(text, sid, cfg, p) {
   const H = HEAT[cfg.heat] || HEAT.auto; let steps = Math.max(5, (thermal >= 2 && cfg.heat !== 'power') || thermal >= 3 ? 5 : H.steps - slow);
   if (window.__MB_SYNTH) { const r = await fetch(`${window.__MB_SYNTH}?sid=${sid}&speed=${GEN}&steps=${steps}&t=${encodeURIComponent(text)}`); return decode(await r.arrayBuffer()); }
@@ -82,7 +83,7 @@ async function synthStudio(group, cfg, signal) {
     let r; try { r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${cfg.studioModel}:generateContent`, { method: 'POST', signal, headers: { 'content-type': 'application/json', 'x-goog-api-key': cfg.key }, body }); } catch (e) { if (signal?.aborted) throw e; last = new StudioError('Keine Verbindung zum Studio-Sprecher.', 0); }
     if (r?.ok) { const j = await r.json(); const d = j.candidates?.[0]?.content?.parts?.find((p) => p.inlineData || p.inline_data); const i = d?.inlineData || d?.inline_data; if (i?.data) { const b = b64buf(i.data), m = i.mimeType || i.mime_type || ''; const out = decodeAny(b, m); dbDo('readwrite', (s) => s.put({ b, m }, key)); return out; } last = new StudioError('Studio-Sprecher lieferte keinen Ton.', 0); }
     else if (r) { let m = r.statusText; try { m = (await r.json()).error?.message || m; } catch (e) {} last = new StudioError(m, r.status); if (![429, 500, 502, 503, 504].includes(r.status)) throw last; }
-    if (k < 2) await new Promise((res) => setTimeout(res, 1500 * (k + 1))); if (signal?.aborted) throw new DOMException('', 'AbortError');
+    if (k < 2) await later(1500 * (k + 1)); if (signal?.aborted) throw new DOMException('', 'AbortError');
   } throw last;
 }
 function decodeAny(b, mime) { const d = new DataView(b); if (d.byteLength > 12 && d.getUint32(0) === 0x52494646) return decode(b); return { x: pcm(d, 0, d.byteLength), sr: +(/rate=(\d+)/.exec(mime)?.[1] || 24000) }; }
@@ -157,7 +158,7 @@ export { VOICES, MOODS, voiceById, buildCast, direct };
 /* ---------- Hörbuch-Datei ---------- */
 /** Rechnet Kapitel mit denselben Sprechern in eine Tondatei. sink(Int16Array, 44100) nimmt den Ton fortlaufend entgegen. */
 export async function renderBook(story, chapters, cfg, sink, { onProgress, beforeChapter, signal } = {}) {
-  stop(); cfg = { ...SP_DEFAULTS, ...cfg }; const SR = 44100; const cast = buildCast(story, cfg.narrator); const p = { timers: new Set() }; const studio = cfg.engine === 'studio'; const plan = [];
+  cfg = { ...SP_DEFAULTS, ...cfg }; const SR = 44100; const cast = buildCast(story, cfg.narrator); const p = { timers: new Set() }; const studio = cfg.engine === 'studio'; const plan = [];
   const check = () => { if (signal?.aborted) throw new DOMException('Abgebrochen', 'AbortError'); };
   const total = chapters.reduce((a, c) => a + story.chapters[c].paras.reduce((x, q) => x + q.text.length, 0) + 30, 0); let done = 0, secs = 0; const t0 = performance.now();
   const put = async (r) => { const gap = Math.max(0, r.it.gap * cfg.pause); if (gap > 0) await sink(new Int16Array(Math.round(gap * SR)), SR); const oc = new OfflineAudioContext(1, Math.max(1, Math.ceil(r.dur * SR) + 200), SR); const b = oc.createBuffer(1, r.x.length, r.sr); b.copyToChannel(r.x, 0); const n = oc.createBufferSource(); n.buffer = b; n.playbackRate.value = r.pitch; const g = oc.createGain(); g.gain.value = r.gain * 1.1; if (r.soft) { const hp = oc.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 170; const hs = oc.createBiquadFilter(); hs.type = 'highshelf'; hs.frequency.value = 3500; hs.gain.value = 4; n.connect(hp).connect(hs).connect(g); } else n.connect(g); AU.voiceChain(oc, g).connect(oc.destination); n.start(0); const f = (await oc.startRendering()).getChannelData(0); const i = new Int16Array(f.length); for (let k = 0; k < f.length; k++) i[k] = Math.max(-1, Math.min(1, f[k])) * 32767; secs += gap + f.length / SR; await sink(i, SR); };
@@ -166,6 +167,13 @@ export async function renderBook(story, chapters, cfg, sink, { onProgress, befor
   return { secs, castv: castRecord(cast) };
 }
 export const aac = { begin: (path) => MV.audioBegin({ path, sampleRate: 44100 }), end: () => MV.audioEnd(), add: (i16) => { const u = new Uint8Array(i16.buffer, i16.byteOffset, i16.byteLength); let s = ''; for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode.apply(null, u.subarray(i, i + 32768)); return MV.audioAppend({ data: btoa(s) }); } };
-export const session = (on, title = '') => { if (MV) MV.session({ on, title }).catch(() => {}); };
+// Vorlesen und Aufgaben teilen sich einen Vordergrunddienst; er endet erst, wenn niemand ihn mehr braucht
+const ses = new Map(); let sesN = 0;
+export const session = async (on, title = '', key = 'read', x = {}) => {
+  if (on) ses.set(key, { title, ...x }); else if (!ses.delete(key)) return; if (!MV) return; const n = ++sesN;
+  if (!ses.size) { await later(1500); if (n === sesN) MV.session({ on: false }).catch(() => {}); return; }
+  const k = ses.has('read') ? 'read' : [...ses.keys()][0]; const s = ses.get(k); MV.session({ on: true, mode: k === 'read' ? 'read' : 'job', title: s.title, head: s.head || '', progress: s.progress ?? -1 }).catch(() => {});
+};
+export const notifyDone = (title, text) => { if (MV) MV.notifyDone({ title, text }).catch(() => {}); };
 export const onControl = (fn) => { if (MV) try { MV.addListener('control', fn); } catch (e) {} };
 export { setLexicon };

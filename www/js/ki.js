@@ -1,5 +1,6 @@
 // KI auf dem Handy (kostenlos, ohne Schlüssel): Verbindung zum nativen Plugin „MBLlm“ – Modell laden, schreiben, abbrechen, abkühlen
 import { setLocalAI } from './ai.js';
+import { later } from './uhr.js';
 const Cap = window.Capacitor; let P = window.__MB_LLM || null;
 try { if (!P && Cap?.isNativePlatform?.()) P = Cap.registerPlugin ? Cap.registerPlugin('MBLlm') : Cap.Plugins?.MBLlm; } catch (e) { console.warn('MBLlm', e); }
 export const KI_MODELS = { 'gemma-4-E4B-it': { name: 'Gemma 4', size: '3,5 GB', ram: 7.3e9 } };
@@ -11,7 +12,7 @@ export const kiRetryFast = () => P.retryFast();
 export const kiLast = { rate: 0, how: '' };
 
 const abort = () => new DOMException('Abgebrochen', 'AbortError'); let listening = false, seq = 0; const open = new Map();
-const wait = (ms, signal) => new Promise((res, rej) => { const t = setTimeout(res, ms); signal?.addEventListener('abort', () => { clearTimeout(t); rej(abort()); }, { once: true }); });
+const wait = later;
 async function run({ model, system, user, maxTokens, temperature, onText, signal, note }) {
   if (!P) throw new Error('Die KI auf dem Handy gibt es nur in der Android-App.');
   if (signal?.aborted) throw abort();

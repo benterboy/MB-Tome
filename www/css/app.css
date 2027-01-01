@@ -176,3 +176,10 @@ button.pageinfo{border:0;background:rgba(20,14,9,.55);border-radius:999px;paddin
 .micb.on{background:#c0392b;color:#fff;box-shadow:0 0 0 calc(3px + var(--lv,.2)*11px) rgba(192,57,43,.25)}
 .micw:has(.micb.on)>.inp{border-color:#c0392b}
 .toast{pointer-events:none}
+.loader[hidden],.jobpill[hidden]{display:none}
+#jobs{position:fixed;right:10px;left:10px;bottom:calc(92px + var(--safe-bottom));z-index:32;display:flex;flex-direction:column;align-items:flex-end;gap:8px;pointer-events:none}
+.jobpill{pointer-events:auto;display:flex;align-items:center;gap:9px;min-height:44px;max-width:100%;border:1px solid rgba(201,166,84,.5);border-radius:999px;background:#141922;color:#f3dfa6;padding:6px 15px 6px 9px;font-size:13px;font-weight:600;box-shadow:0 8px 22px rgba(0,0,0,.35);cursor:pointer;text-align:left}
+.jobpill>i{width:26px;height:26px;flex:none;border-radius:50%;background:radial-gradient(#141922 56%,transparent 58%),conic-gradient(#e0c27a calc(var(--p)*1%),rgba(255,255,255,.16) 0)}
+.jobpill.ask{padding-left:15px;background:#8a5a12;color:#fff;animation:spw 1.4s ease-in-out infinite}
+.jobpill.done{padding:0;border-radius:16px;gap:0}.jobpill.done button{border:0;background:none;color:inherit;cursor:pointer;min-height:44px}.jobpill.done .go{display:flex;gap:12px;align-items:center;padding:8px 4px 8px 15px;text-align:left}.jobpill.done b{color:#fff;text-decoration:underline;white-space:nowrap}.jobpill.done .x{width:42px;font-size:20px}
+@media(prefers-reduced-motion:reduce){.jobpill.ask{animation:none}}

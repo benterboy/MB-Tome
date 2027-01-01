@@ -117,10 +117,27 @@ public class MBVoicePlugin extends Plugin {
             Intent i = new Intent(getContext(), ReadService.class);
             boolean on = Boolean.TRUE.equals(call.getBoolean("on", false));
             if (on && Build.VERSION.SDK_INT >= 33 && !asked && getContext().checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) { asked = true; getActivity().requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 77); }
-            if (on) { i.putExtra("title", call.getString("title", "")); getContext().startForegroundService(i); }
-            else getContext().stopService(i);
+            if (on) {
+                boolean job = "job".equals(call.getString("mode", "read")); String t = call.getString("title", ""), h = call.getString("head", ""); int p = call.getInt("progress", -1);
+                if (ReadService.live != null) ReadService.live.show(t, h, job, p); // läuft schon: nur die Anzeige erneuern (ein Neustart wäre im Hintergrund nicht erlaubt)
+                else { i.putExtra("title", t).putExtra("head", h).putExtra("job", job).putExtra("progress", p); if (Build.VERSION.SDK_INT >= 26) getContext().startForegroundService(i); else getContext().startService(i); }
+            } else getContext().stopService(i);
             call.resolve();
         } catch (Exception e) { call.reject(e.getMessage()); }
+    }
+
+    /** Meldung „fertig“ bzw. „angehalten“, wenn die App gerade nicht zu sehen ist. */
+    @PluginMethod
+    public void notifyDone(PluginCall call) {
+        try {
+            android.app.NotificationManager nm = (android.app.NotificationManager) getContext().getSystemService(Context.NOTIFICATION_SERVICE);
+            if (Build.VERSION.SDK_INT >= 26) nm.createNotificationChannel(new android.app.NotificationChannel("fertig", "Fertige Aufgaben", android.app.NotificationManager.IMPORTANCE_DEFAULT));
+            android.app.PendingIntent open = android.app.PendingIntent.getActivity(getContext(), 3, new Intent(getContext(), MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), android.app.PendingIntent.FLAG_UPDATE_CURRENT | android.app.PendingIntent.FLAG_IMMUTABLE);
+            String text = call.getString("text", "");
+            nm.notify((int) (System.currentTimeMillis() % 100000) + 100, new androidx.core.app.NotificationCompat.Builder(getContext(), "fertig").setSmallIcon(android.R.drawable.stat_sys_download_done).setContentTitle(call.getString("title", "MB You")).setContentText(text)
+                    .setStyle(new androidx.core.app.NotificationCompat.BigTextStyle().bigText(text)).setContentIntent(open).setAutoCancel(true).build());
+        } catch (Exception ignored) {}
+        call.resolve();
     }
 
     /* ---------------- Hörbuch: Ton → AAC in .m4a ---------------- */
