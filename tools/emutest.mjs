@@ -21,6 +21,13 @@ await ev("window.__s=[];new MutationObserver(()=>{const t=document.querySelector
 await until("/Ende der Geschichte/.test(document.querySelector('#toast').textContent)", 180); ok('Buch vorgelesen', JSON.stringify(await ev('__s')));
 const s = await ev('__s'); if (!s.some((x) => /Klara/.test(x)) || !s.some((x) => /Jonas/.test(x))) throw new Error('Rollen fehlen'); 
 ok('Datei-Zwischenspeicher', JSON.stringify(await ev("Capacitor.Plugins.MBSpeech.writeChunk({path:'t.bin',data:btoa('x'.repeat(300000)),append:false})")));
+// Spracheingabe: starten, Rückmeldungen sammeln, beenden – auch ohne Erkennungsdienst darf nichts abstürzen
+const dpid = sh('adb shell pidof de.bioniksoftware.mbyou');
+console.log('   Erkennungsdienste:', sh("adb shell cmd package query-services --brief -a android.speech.RecognitionService || true").replace(/\s+/g, ' ').slice(0, 250));
+const dic = await ev(`(async()=>{const P=Capacitor.Plugins.MBSpeech;const l=[];const h=await P.addListener('dictate',e=>{const t=e.type+(e.msg?': '+e.msg:'')+(e.text?': '+e.text:'');if(e.type!=='level'&&l.at(-1)!==t)l.push(t)});let r='gestartet';await Promise.race([P.dictateStart({lang:'de-DE'}).catch(e=>{r='abgelehnt: '+e.message}),new Promise(r=>setTimeout(r,8000))]);await new Promise(r=>setTimeout(r,6000));await P.dictateStop();await new Promise(r=>setTimeout(r,4000));h.remove&&h.remove();return [r,l]})()`);
+ok('Spracheingabe', JSON.stringify(dic)); sh('adb shell am start -n de.bioniksoftware.mbyou/.MainActivity'); await wait(1500);
+if (sh('adb shell pidof de.bioniksoftware.mbyou') !== dpid) throw new Error('App bei der Spracheingabe beendet');
+if (!sh('adb shell dumpsys package de.bioniksoftware.mbyou').includes('android.permission.RECORD_AUDIO')) throw new Error('Mikrofon-Berechtigung fehlt');
 // Hörbuch-Datei: zwei Sekunden Ton kodieren und wieder einlesen
 ok('Hörbuch-Datei', JSON.stringify(await ev(`(async()=>{const V=Capacitor.Plugins.MBVoice;await V.audioBegin({path:'t.m4a',sampleRate:44100});for(let n=0;n<4;n++){const a=new Int16Array(22050);for(let i=0;i<a.length;i++)a[i]=9000*Math.sin((i+n*22050)*.06);const u=new Uint8Array(a.buffer);let s='';for(let i=0;i<u.length;i+=8192)s+=String.fromCharCode.apply(null,u.subarray(i,i+8192));await V.audioAppend({data:btoa(s)})}const r=await V.audioEnd();return r})()`)));
 const mm = sh("adb exec-out run-as de.bioniksoftware.mbyou cat cache/export/t.m4a | head -c 12 | xxd -p"); if (!mm.includes('66747970')) throw new Error('keine gültige m4a: ' + mm);

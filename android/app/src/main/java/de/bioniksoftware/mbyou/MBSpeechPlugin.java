@@ -1,11 +1,18 @@
 package de.bioniksoftware.mbyou;
 
+import android.Manifest;
 import android.app.Activity;
 import android.content.Intent;
 import android.database.Cursor;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.OpenableColumns;
+import android.speech.RecognitionListener;
+import android.speech.RecognizerIntent;
+import android.speech.SpeechRecognizer;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
 import android.speech.tts.Voice;
@@ -16,11 +23,14 @@ import androidx.core.content.FileProvider;
 
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
+import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import com.getcapacitor.annotation.Permission;
+import com.getcapacitor.annotation.PermissionCallback;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -41,7 +51,7 @@ import java.util.concurrent.ConcurrentHashMap;
  *  • lückenlose Sprachwarteschlange mit Ereignissen (start / range / done) für exaktes Umblättern
  *  • große Dateien stückweise in den Cache schreiben, dann „Speichern unter“ (Ordner + Name wählbar) oder Teilen
  */
-@CapacitorPlugin(name = "MBSpeech")
+@CapacitorPlugin(name = "MBSpeech", permissions = @Permission(strings = { Manifest.permission.RECORD_AUDIO }, alias = "mic"))
 public class MBSpeechPlugin extends Plugin implements TextToSpeech.OnInitListener {
     private TextToSpeech tts;
     private boolean ready = false;
@@ -248,6 +258,117 @@ public class MBSpeechPlugin extends Plugin implements TextToSpeech.OnInitListene
         call.resolve();
     }
 
+    /* ---------- Spracheingabe (Diktat) ---------- */
+    private final Handler ui = new Handler(Looper.getMainLooper());
+    private SpeechRecognizer rec;
+    private int gen = 0, quiet = 0, busy = 0;      // gen: entwertet Rückmeldungen früherer Durchgänge
+    private boolean dictating = false, stopping = false;
+    private String lang = "de-DE", partial = "";
+
+    private void say(String type, String text) { JSObject o = new JSObject(); o.put("type", type); if (text != null) o.put("error".equals(type) ? "msg" : "text", text); notifyListeners("dictate", o); }
+
+    private Intent recIntent() {
+        Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+        i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+        i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang);
+        i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
+        i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
+        i.putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, getContext().getPackageName());
+        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2500L);
+        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 2500L);
+        if (Build.VERSION.SDK_INT >= 33) i.putExtra(RecognizerIntent.EXTRA_ENABLE_FORMATTING, RecognizerIntent.FORMATTING_OPTIMIZE_QUALITY);
+        return i;
+    }
+
+    @PluginMethod
+    public void dictateStart(PluginCall call) {
+        if (getPermissionState("mic") != PermissionState.GRANTED) { requestPermissionForAlias("mic", call, "micResult"); return; }
+        lang = call.getString("lang", "de-DE");
+        ui.post(() -> {
+            endDictation();
+            if (!SpeechRecognizer.isRecognitionAvailable(getContext())) {
+                try { startActivityForResult(call, recIntent(), "dictateResult"); }
+                catch (Exception e) { call.reject("Auf dem Handy ist keine Spracherkennung aktiv. Bitte die Google-App installieren oder aktivieren."); }
+                return;
+            }
+            dictating = true; stopping = false; quiet = 0; busy = 0; listen(); call.resolve();
+        });
+    }
+
+    @PermissionCallback
+    private void micResult(PluginCall call) {
+        if (getPermissionState("mic") == PermissionState.GRANTED) dictateStart(call);
+        else call.reject("Bitte das Mikrofon erlauben: Android-Einstellungen › Apps › MB You › Berechtigungen.");
+    }
+
+    @ActivityCallback
+    private void dictateResult(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        ArrayList<String> l = result.getData() == null ? null : result.getData().getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
+        call.resolve(); if (l != null && !l.isEmpty()) say("final", l.get(0)); say("end", null);
+    }
+
+    @PluginMethod
+    public void dictateStop(PluginCall call) {
+        ui.post(() -> {
+            if (dictating && !stopping) {
+                stopping = true; final int g = gen; try { rec.stopListening(); } catch (Exception ignored) {}
+                ui.postDelayed(() -> { if (dictating && stopping && g == gen) close(null); }, 2500);
+            }
+            call.resolve();
+        });
+    }
+
+    private void listen() {
+        final int g = ++gen; partial = "";
+        try {
+            if (rec != null) rec.destroy();
+            rec = SpeechRecognizer.createSpeechRecognizer(getContext());
+            rec.setRecognitionListener(new RecognitionListener() {
+                private boolean off() { return g != gen || !dictating; }
+                private String first(Bundle b) { ArrayList<String> l = b == null ? null : b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION); return l == null || l.isEmpty() || l.get(0) == null ? "" : l.get(0).trim(); }
+                @Override public void onReadyForSpeech(Bundle b) { if (!off()) { busy = 0; say("ready", null); } }
+                @Override public void onBeginningOfSpeech() {}
+                @Override public void onRmsChanged(float db) { if (off()) return; JSObject o = new JSObject(); o.put("type", "level"); o.put("level", (db + 2) / 12f); notifyListeners("dictate", o); }
+                @Override public void onBufferReceived(byte[] b) {}
+                @Override public void onEndOfSpeech() {}
+                @Override public void onEvent(int t, Bundle b) {}
+                @Override public void onPartialResults(Bundle b) { if (off()) return; String t = first(b); if (!t.isEmpty()) { partial = t; say("partial", t); } }
+                @Override public void onResults(Bundle b) {
+                    if (off()) return; String t = first(b); if (t.isEmpty()) t = partial; partial = "";
+                    if (t.isEmpty()) quiet++; else { quiet = 0; say("final", t); }
+                    next(0);
+                }
+                @Override public void onError(int e) {
+                    if (off()) return;
+                    if (!partial.isEmpty()) { say("final", partial); partial = ""; quiet = 0; }
+                    if (stopping) { close(null); return; }
+                    switch (e) {
+                        case SpeechRecognizer.ERROR_NO_MATCH: case SpeechRecognizer.ERROR_SPEECH_TIMEOUT: quiet++; next(0); return;
+                        case SpeechRecognizer.ERROR_RECOGNIZER_BUSY: case SpeechRecognizer.ERROR_CLIENT: case 11: // 11: Verbindung zum Dienst getrennt
+                            if (++busy <= 3) { next(500); return; } close("Die Spracherkennung ist gerade belegt. Bitte gleich noch einmal versuchen."); return;
+                        case SpeechRecognizer.ERROR_NETWORK: case SpeechRecognizer.ERROR_NETWORK_TIMEOUT: case SpeechRecognizer.ERROR_SERVER: close("Die Spracherkennung braucht gerade Internet und erreicht es nicht."); return;
+                        case SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS: close("Der Google-App fehlt das Mikrofon: Android-Einstellungen › Apps › Google › Berechtigungen."); return;
+                        case 12: case 13: close("Deutsch fehlt in der Spracherkennung des Handys. Bitte dort die deutsche Sprache laden."); return;
+                        default: close("Die Spracherkennung meldet Fehler " + e + ". Bitte noch einmal versuchen.");
+                    }
+                }
+            });
+            rec.startListening(recIntent());
+        } catch (Exception e) { close("Die Spracherkennung konnte nicht starten."); }
+    }
+
+    /** Nach einer Sprechpause weiter zuhören, bis der Nutzer beendet oder zweimal nichts zu hören war. */
+    private void next(int wait) {
+        if (stopping || quiet >= 2) { close(null); return; }
+        final int g = gen; ui.postDelayed(() -> { if (g != gen || !dictating) return; if (stopping) close(null); else listen(); }, Math.max(60, wait));
+    }
+    private void close(String error) { if (!dictating) return; if (!partial.isEmpty()) say("final", partial); endDictation(); say(error == null ? "end" : "error", error); }
+    private void endDictation() { dictating = false; stopping = false; partial = ""; gen++; if (rec != null) { try { rec.destroy(); } catch (Exception ignored) {} rec = null; } }
+
     @Override
-    protected void handleOnDestroy() { if (tts != null) tts.shutdown(); }
+    protected void handleOnPause() { super.handleOnPause(); ui.post(() -> { if (dictating) close(null); }); }
+
+    @Override
+    protected void handleOnDestroy() { ui.post(this::endDictation); if (tts != null) tts.shutdown(); }
 }

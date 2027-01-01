@@ -64,6 +64,9 @@ tools/               Icon-/Splash-Generator
 .github/workflows/   automatischer APK-Build
 ```
 
+## Neu in 1.6
+Spracheingabe an allen Textfeldern (Spracherkennung des Handys, `www/js/diktat.js`, `MBSpeechPlugin.java`). „Geschichte ändern“: Ein Wunsch wird per KI auf alle Kapitel übertragen (Änderungsplan, Kapitel für Kapitel, Gegenlesen), mit Fortsetzen und Rückgängig.
+
 ## Neu in 1.5
 Satzgenaues Weiterlesen, feste Besetzung je Buch, KI-Regie je Kapitel, Aussprache-Wörterbuch, Wort im ganzen Buch ersetzen, Hörbuch als .m4a, Wärmesteuerung, Lesen bei ausgeschaltetem Bildschirm.
 

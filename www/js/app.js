@@ -3,16 +3,17 @@ import * as AU from './audio.js';
 import { free, TEXTURES, FRAMES, PALETTES, texture, textureURL, illustration, cover, backCover, drawScene, canvas } from './art.js';
 import { GENRES, STYLES, LENGTHS } from './genres.js';
 import { generateStory, continueStory, makeSummary, makeBlurb, makeVita } from './engine.js';
-import { AI_DEFAULTS, PROVIDERS, normalizeAI, listModels, AI_LENGTHS, aiPlan, aiChapter, aiPlanContinuation, aiExtras, aiRegie, aiTest } from './ai.js';
+import { AI_DEFAULTS, PROVIDERS, normalizeAI, listModels, AI_LENGTHS, aiPlan, aiChapter, aiPlanContinuation, aiExtras, aiRegie, aiTest, aiRevisePlan, aiReviseChapter, aiReviseCheck, applyEdits } from './ai.js';
 import { createFlipBook } from './flip.js';
 import { buildEpub } from './epub.js';
 import { buildPlayer, parseImport } from './player.js';
 import * as TTS from './tts.js';
 import * as SP from './sprecher.js';
+import { initDictation, canDictate } from './diktat.js';
 import { listQuotes, editChapter, wordRx, countWord, replaceWord, pronounce, clean } from './regie.js';
 import { exportPDF, saveFile, renderBook, layoutBook, drawPage, fileName, b64FromBytes } from './book.js';
 
-const VERSION = '1.5.0';
+const VERSION = '1.6.0';
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -87,6 +88,9 @@ function bindTabs(root, fn) { $$('[data-tab]', root).forEach((b) => b.onclick = 
 function range(id, label, min, max, step, val, fmt = (v) => v) { return `<label class="f"><span>${label}</span><div class="range"><input type="range" id="${id}" min="${min}" max="${max}" step="${step}" value="${val}"><output>${fmt(val)}</output></div></label>`; }
 function bindRange(root, id, fn, fmt = (v) => v) { const i = $('#' + id, root); i.oninput = () => { i.nextElementSibling.textContent = fmt(+i.value); fn(+i.value); }; }
 
+/* ---------------- Spracheingabe ---------------- */
+initDictation({ start: () => { stopReading(); AU.hush(true); if (!S.settings.micHint) { S.settings.micHint = true; saveSettings(); toast('Sprich einfach los. Zum Beenden noch einmal auf das Mikrofon tippen.', 4500); } }, stop: () => AU.hush(false), say: (m, ms) => toast(m, ms) });
+
 /* ---------------- Ansichten ---------------- */
 const VIEWS = {};
 VIEWS.home = () => {
@@ -116,7 +120,7 @@ VIEWS.wizard = (step = 0) => {
   let body = '';
   if (step === 0) {
     const h = d.hero; const f = (k, l, ph, type = 'text') => `<label class="f"><span>${l}</span><input class="inp" data-h="${k}" type="${type}" value="${esc(h[k])}" placeholder="${esc(ph)}"></label>`;
-    body = `<h2 style="font-size:20px;margin-bottom:4px">Worum soll es gehen?</h2><p class="muted" style="margin-top:0">Beschreibe deine Idee in eigenen Worten – der KI-Autor setzt sie folgerichtig um.</p>
+    body = `<h2 style="font-size:20px;margin-bottom:4px">Worum soll es gehen?</h2><p class="muted" style="margin-top:0">Beschreibe deine Idee in eigenen Worten – der KI-Autor setzt sie folgerichtig um.${canDictate() ? ' Statt zu tippen, kannst du bei jedem Feld auf das Mikrofon tippen und sprechen.' : ''}</p>
       <div class="card"><label class="f"><span>Deine Handlungsidee</span><textarea class="inp" data-d="idea" placeholder="z. B. Drei Brüder, die nichts voneinander wissen, werden vom Schicksal in Hamburg zusammengeführt …">${esc(d.idea || '')}</textarea></label>
         <label class="f" style="margin:0"><span>Weitere Figuren (optional)</span><textarea class="inp" data-d="cast" style="min-height:64px" placeholder="z. B. Jonas (34, Seemann), Karl (41, Arzt), Theo (29, Musiker)">${esc(d.cast || '')}</textarea></label>
         ${useAI ? '' : '<p class="muted" style="font-size:12px;margin:10px 0 0">Hinweis: Eine eigene Handlungsidee setzt nur der <b>KI-Autor</b> um (Einstellungen › KI-Autor). Der Offline-Erzähler arbeitet mit Textbausteinen.</p>'}</div>
@@ -288,7 +292,7 @@ function passageSheet(ci, pi) {
       $('#sfxOk', body).onclick = () => { persist(); closeSheet(); renderStory(); $(`.p[data-ci="${ci}"][data-pi="${pi}"]`)?.scrollIntoView({ block: 'center' }); };
     };
     const showTxt = () => {
-      body.innerHTML = `<textarea class="inp" id="ptxt" style="min-height:200px">${esc(p.text)}</textarea><div class="row" style="margin-top:12px"><button class="btn ghost" id="pDel">${icon('trash')} Absatz löschen</button><button class="btn grow" id="pSave">Speichern</button></div>`;
+      body.innerHTML = `<textarea class="inp" id="ptxt" style="min-height:200px">${esc(p.text)}</textarea><div class="row" style="margin-top:12px"><button class="btn ghost" id="pDel">${icon('trash')} Absatz löschen</button><button class="btn grow" id="pSave">Speichern</button></div><button class="list-btn" id="pAll" style="margin-top:12px">${icon('sparkle')} Etwas in der ganzen Geschichte ändern</button>`; $('#pAll', body).onclick = () => { closeSheet(); setTimeout(changeSheet, 300); };
       $('#pSave', body).onclick = () => { const nt = $('#ptxt', body).value; editChapter(s.chapters[ci], () => (p.text = nt)); persist(); closeSheet(); renderStory(); };
       $('#pDel', body).onclick = () => { editChapter(s.chapters[ci], (c) => c.paras.splice(pi, 1)); persist(); closeSheet(); renderStory(`#ch${ci}`); };
     };
@@ -457,15 +461,15 @@ async function writeMissing(s, ui, signal) {
   }
   ui.bar(1);
 }
-async function aiRun(s, fn, keep = false) {
+async function aiRun(s, fn, keep = false, stopMsg = '') {
   const ac = new AbortController(); const ui = progressUI('Der KI-Autor plant …'); ui.onCancel(() => ac.abort()); TTS.keepAwake(true); snd('magic');
   try { await fn(ui, ac.signal); snd('done'); return true; }
   catch (e) {
     console.error(e); ui.close(); TTS.keepAwake(false); snd('error');
-    if (ac.signal.aborted) { toast('Abgebrochen – bereits geschriebene Kapitel sind gespeichert. Weiter über ⋯ › „Fehlende Kapitel schreiben“.', 6000); return false; }
+    if (ac.signal.aborted) { toast(stopMsg || 'Abgebrochen – bereits geschriebene Kapitel sind gespeichert. Weiter über ⋯ › „Fehlende Kapitel schreiben“.', 6000); return false; }
     const missing = keep ? 0 : s.plan ? s.plan.chapters.length - s.chapters.length : 0;
     const again = await askRetry(e.message || 'Fehler beim Schreiben', missing, s.plan?.chapters.length || 0);
-    if (again) return aiRun(s, missing && s.plan ? (ui2, sig) => writeMissing(s, ui2, sig) : fn, keep);
+    if (again) return aiRun(s, missing && s.plan ? (ui2, sig) => writeMissing(s, ui2, sig) : fn, keep, stopMsg);
     return false;
   }
   finally { TTS.keepAwake(false); ui.close(); }
@@ -543,6 +547,7 @@ function continueSheet() {
 function moreSheet() {
   const s = story();
   openSheet(`<h2>Geschichte</h2>
+    <button class="btn gold block" id="mChange">${icon('sparkle')} Geschichte ändern</button><p class="muted" style="font-size:12px;margin:6px 2px 0">Sag oder schreib, was anders sein soll. Die ganze Geschichte wird daran angepasst.</p>
     <div class="sec-title">Länge ändern</div><div class="seg" id="mLen">${Object.entries(LENGTHS).map(([k, l]) => `<button data-k="${k}" class="${s.length === k ? 'on' : ''}">${l.name}</button>`).join('')}</div>
     <p class="muted" style="font-size:12px">${s.mode === 'ai' ? 'Das Buch wird vom KI-Autor in der neuen Länge komplett neu geschrieben.' : 'Der Grundteil wird in der neuen Länge neu erzählt. Deine Fortsetzungen bleiben erhalten.'}</p>
     ${s.plan && s.chapters.length < s.plan.chapters.length ? `<button class="list-btn" id="mMiss">${icon('sparkle')} Fehlende Kapitel schreiben (${s.plan.chapters.length - s.chapters.length})</button>` : ''}
@@ -556,12 +561,13 @@ function moreSheet() {
     <button class="list-btn" id="mTitle">${icon('edit')} Titel bearbeiten</button>
     <button class="list-btn" id="mTxt">${icon('share')} Als Text teilen</button>
     <button class="list-btn" id="mDel" style="color:var(--danger)">${icon('trash')} Geschichte löschen</button>`, (sh) => {
+    $('#mChange', sh).onclick = () => { closeSheet(); setTimeout(changeSheet, 300); };
     $$('#mLen button', sh).forEach((b) => b.onclick = async () => {
       const len = b.dataset.k; if (len === s.length) return; closeSheet();
       if (s.mode === 'ai' && S.settings.ai.provider !== 'off') {
         if (!confirm(`Das Buch in „${LENGTHS[len].name}“ komplett neu schreiben? Das dauert einige Minuten.`)) return;
         const old = s.chapters; s.chapters = [];
-        const ok = await aiRun(s, async (ui, signal) => { ui.status('Neuer Kapitelplan …'); s.plan = await aiPlan({ ...S.settings.ai, _onStatus: (t) => ui.note(t) }, { hero: s.hero, idea: s.idea, cast: s.cast, genres: s.genres, style: s.style, length: len, title: s.title, pov: s.pov }, signal); s.length = len; persist(); await writeMissing(s, ui, signal); });
+        const ok = await aiRun(s, async (ui, signal) => { ui.status('Neuer Kapitelplan …'); s.plan = await aiPlan({ ...S.settings.ai, _onStatus: (t) => ui.note(t) }, { hero: s.hero, idea: s.idea, cast: s.cast, genres: s.genres, style: s.style, length: len, title: s.title, pov: s.pov, rules: s.rules }, signal); s.length = len; persist(); await writeMissing(s, ui, signal); });
         if (!s.chapters.length) s.chapters = old; persist(); VIEWS.reader(); return;
       }
       const L = loader('Neu erzählt in „' + LENGTHS[len].name + '“ …');
@@ -578,10 +584,64 @@ function moreSheet() {
     $('#mSfx', sh).onclick = () => { let n = 0; s.chapters.forEach((c) => c.paras.forEach((p) => { const t = p.text.toLowerCase(); p.sfx = p.sfx || []; for (const [k, ws] of Object.entries(SFX_WORDS)) if (p.sfx.length < 2 && !p.sfx.includes(k) && ws.some((w) => t.includes(w))) { p.sfx.push(k); n++; } })); persist(); closeSheet(); renderStory(); snd('magic'); toast(`${n} Soundeffekte passend gesetzt.`); };
     $('#mImg', sh).onclick = () => { s.chapters.forEach((c, i) => { if (!c.paras.some((p) => p.img)) c.paras[0].img = { genre: c.genres?.[0] || s.genres[0], seed: s.seed + 'k' + i, frame: s.design.frame, tone: s.design.tone }; }); persist(); closeSheet(); renderStory(); snd('magic'); };
     $('#mClr', sh).onclick = () => { s.chapters.forEach((c) => c.paras.forEach((p) => { p.sfx = []; p.img = null; })); persist(); closeSheet(); renderStory(); };
-    $('#mTitle', sh).onclick = () => { const t = prompt('Titel', s.title); if (t) { s.title = t; makeThumb(s); persist(); closeSheet(); VIEWS.reader(); } };
+    $('#mTitle', sh).onclick = () => { closeSheet(); setTimeout(() => openSheet(`<h2>Titel bearbeiten</h2><label class="f"><span>Titel</span><input class="inp" id="tN" value="${esc(s.title)}"></label><button class="btn gold block" id="tOk">Speichern</button>`, (x) => { $('#tOk', x).onclick = () => { const t = $('#tN', x).value.trim(); if (!t) return toast('Bitte einen Titel eingeben.'); s.title = t; makeThumb(s); persist(); closeSheet(); VIEWS.reader(); }; }), 300); };
     $('#mTxt', sh).onclick = async () => { const txt = `${s.title}\n${s.author?.name ? 'von ' + s.author.name + '\n' : ''}\n` + s.chapters.map((c, i) => `Kapitel ${i + 1}: ${c.title}\n\n${c.paras.map((p) => p.text).join('\n\n')}`).join('\n\n\n'); await saveFile(s.title.replace(/\W+/g, '_') + '.txt', btoa(unescape(encodeURIComponent(txt))), 'text/plain'); };
     $('#mDel', sh).onclick = () => { if (confirm('Diese Geschichte wirklich löschen?')) { S.stories = S.stories.filter((x) => x.id !== s.id); saveStories(); closeSheet(); S.stack = []; go('home', null, false); } };
   });
+}
+
+/* ---------- Die ganze Geschichte nachträglich ändern ---------- */
+// Gearbeitet wird an einer Kopie; erst das fertige Ergebnis ersetzt das Buch. Der Zwischenstand und die vorige Fassung werden gemerkt.
+const jobOf = (s) => { const j = load('mbyou.rev', null); return j && j.id === s.id && j.stamp === s.updated ? j : null; };
+const undoOf = (s) => { const u = load('mbyou.undo', null); return u && u.id === s.id ? u : null; };
+const keepJob = (j) => { try { j ? localStorage.setItem('mbyou.rev', JSON.stringify(j)) : localStorage.removeItem('mbyou.rev'); } catch (e) { try { localStorage.removeItem('mbyou.rev'); } catch (x) {} } };
+let undoMem = null;
+function undoChange(s) { const u = undoMem?.id === s.id ? undoMem : undoOf(s); if (!u) return; stopReading(); const o = JSON.parse(u.json); Object.keys(s).forEach((k) => delete s[k]); Object.assign(s, o); undoMem = null; try { localStorage.removeItem('mbyou.undo'); } catch (e) {} setPos(s.id, null); persist(); closeSheet(); VIEWS.reader(); toast('Die vorige Fassung ist wieder da.', 4000); }
+function changeSheet() {
+  const s = story(); const open = jobOf(s), un = undoMem?.id === s.id ? undoMem : undoOf(s);
+  if (S.settings.ai.provider === 'off') return openSheet(`<h2>Geschichte ändern</h2><p>Damit sich eine Änderung sinnvoll auf alle Kapitel auswirkt, muss die Geschichte verstanden und umgeschrieben werden. Das kann nur der <b>KI-Autor</b>, zum Beispiel Google Gemini.</p><button class="btn gold block" id="gS">${icon('settings')} KI-Autor einrichten</button><button class="btn ghost block" id="gR" style="margin-top:10px">Nur ein Wort im ganzen Buch ersetzen</button>`, (sh) => { $('#gS', sh).onclick = () => { closeSheet(); go('settings'); }; $('#gR', sh).onclick = () => { closeSheet(); setTimeout(replaceSheet, 300); }; });
+  openSheet(`<h2>Geschichte ändern</h2><p class="muted" style="font-size:13px;margin-top:-6px">Beschreibe, was anders sein soll. Die KI passt alle betroffenen Stellen in allen Kapiteln an, der übrige Text bleibt, wie er ist.</p>
+    ${open ? `<div class="card" style="margin-bottom:14px"><p style="margin:0 0 10px;font-size:14px">Angefangen: „${esc(open.wish.slice(0, 160))}“</p><button class="btn gold block" id="hC">Fortsetzen</button></div>` : ''}
+    <label class="f"><span>Was soll anders sein?</span><textarea class="inp" id="hW" style="min-height:120px" placeholder="z. B. Der magische Besen kann nicht sprechen."></textarea></label>
+    <button class="btn gold block" id="hGo">${icon('sparkle')} Ganze Geschichte anpassen</button>
+    <p class="muted" style="font-size:12px;margin-top:10px">Dauert je nach Länge einige Minuten. Die jetzige Fassung wird aufgehoben, du kannst danach zurück.</p>
+    ${s.rules?.length ? `<div class="sec-title">Gilt in diesem Buch</div>${s.rules.map((r, i) => `<div class="castrow row"><span class="grow" style="font-size:14px">${esc(r)}</span><button class="btn ghost small" data-r="${i}" aria-label="Vorgabe entfernen">${icon('trash')}</button></div>`).join('')}<p class="muted" style="font-size:12px">Auch neue Kapitel halten sich daran. Entfernen ändert den geschriebenen Text nicht.</p>` : ''}
+    ${un ? '<button class="btn ghost block" id="hU" style="margin-top:12px">Vorige Fassung zurückholen</button>' : ''}`, (sh) => {
+    $('#hGo', sh).onclick = () => { const w = $('#hW', sh).value.trim(); if (w.length < 4) return toast('Bitte beschreibe kurz, was anders sein soll.'); closeSheet(); changeStory(s, { id: s.id, stamp: s.updated, wish: w, step: 0, log: {} }); };
+    if ($('#hC', sh)) $('#hC', sh).onclick = () => { closeSheet(); changeStory(s, open); };
+    $$('[data-r]', sh).forEach((b) => b.onclick = () => { s.rules.splice(b.dataset.r, 1); if (s.plan) s.plan.rules = s.rules; persist(); closeSheet(); setTimeout(changeSheet, 300); });
+    if ($('#hU', sh)) $('#hU', sh).onclick = () => { if (!un.stamp || un.stamp === s.updated || confirm('Spätere Bearbeitungen gehen dabei verloren. Trotzdem zurück?')) undoChange(s); };
+  });
+}
+async function changeStory(s, job) {
+  stopReading(); let left = [];
+  const ok = await aiRun(s, async (ui, signal) => {
+    const cfg = { ...S.settings.ai, _onStatus: (t) => ui.note(t) }; const clear = (t) => { ui.note(''); ui.words(t ? `${countWords(t).toLocaleString('de-DE')} Wörter geschrieben` : ''); };
+    ui.title('Die Geschichte wird angepasst …');
+    if (!job.plan) { ui.status('Das Buch wird gelesen und die Folgen deiner Änderung werden durchdacht …'); Object.assign(job, await aiRevisePlan(cfg, s, job.wish, signal, () => clear(''))); job.chapters = JSON.parse(JSON.stringify(s.chapters)); keepJob(job); }
+    const draft = { ...s, chapters: job.chapters }; const N = draft.chapters.length; const fix = async (i, focus) => { const e = await aiReviseChapter(cfg, draft, job, i, focus, signal, clear); const n = applyEdits(draft.chapters[i], e); job.log[i] = (job.log[i] || 0) + n; };
+    while (job.step < N) { const i = job.step; clear(''); ui.bar((i + 1) / (N + 3)); ui.status(`Kapitel ${i + 1} von ${N}: „${draft.chapters[i].title}“`); await fix(i); if (job.plan.chapters[i]?.title) draft.chapters[i].title = job.plan.chapters[i].title; job.step++; keepJob(job); }
+    ui.bar((N + 1) / (N + 3)); clear(''); ui.status('Das ganze Buch wird noch einmal gegengelesen …');
+    left = await aiReviseCheck(cfg, draft, job, signal);
+    if (left.length) {
+      const by = new Map(); left.forEach((p) => by.set(p.chapter - 1, [...(by.get(p.chapter - 1) || []), p.problem])); let k = 0;
+      for (const [i, ps] of [...by].sort((a, b) => a[0] - b[0])) { ui.status(`Letzte Unstimmigkeiten: Kapitel ${i + 1} (${++k} von ${by.size})`); await fix(i, ps.join(' | ')); } keepJob(job);
+      ui.bar((N + 2) / (N + 3)); clear(''); ui.status('Letzte Kontrolle …'); left = await aiReviseCheck(cfg, draft, job, signal);
+    }
+    ui.bar(1);
+  }, true, 'Angehalten. Dein Buch ist unverändert. Fortsetzen über ⋯ › „Geschichte ändern“.');
+  if (!ok) return;
+  const was = JSON.stringify(s); const p = job.plan; const oldTitle = s.title;
+  Object.assign(s, { chapters: job.chapters, rules: job.rules, title: job.title || s.title, subtitle: job.subtitle || s.subtitle }); if (job.blurb && s.blurb) s.blurb = job.blurb; if (job.summary && s.summary) s.summary = job.summary;
+  if (s.plan) s.plan = { ...p, title: s.title, rules: job.rules };
+  const q = getPos(s.id); if (q) setPos(s.id, s.chapters[q.ci]?.paras[q.pi] ? { ...q, a: 0 } : null);
+  if (s.title !== oldTitle) makeThumb(s); persist(); keepJob(null); undoMem = { id: s.id, stamp: s.updated, json: was }; try { localStorage.setItem('mbyou.undo', JSON.stringify(undoMem)); } catch (e) { try { localStorage.removeItem('mbyou.undo'); } catch (x) {} }
+  S.cur = s.id; VIEWS.reader(); const hit = s.chapters.map((c, i) => [c, job.log[i] || 0, i]).filter((x) => x[1]);
+  setTimeout(() => openSheet(`<h2>Geschichte angepasst</h2><p>${esc(job.understood)}</p>${hit.length ? hit.map(([c, n, i]) => `<button class="list-btn" data-c="${i}">${icon('book')} <span>Kapitel ${i + 1}: ${esc(c.title)}<br><small class="muted">${n} ${n === 1 ? 'Absatz' : 'Absätze'} geändert</small></span></button>`).join('') : '<p class="muted">Im Text war nichts zu ändern. Die Vorgabe gilt für neue Kapitel.</p>'}
+    ${left.length ? `<div class="sec-title">Bitte selbst ansehen</div>${left.slice(0, 6).map((x) => `<p style="font-size:13.5px;margin:6px 0">Kapitel ${x.chapter}: ${esc(x.problem)}</p>`).join('')}` : ''}
+    <div class="row" style="margin-top:14px"><button class="btn ghost grow" id="kU">Rückgängig</button><button class="btn gold grow" id="kOk">Behalten</button></div>`, (sh) => {
+    $('#kOk', sh).onclick = closeSheet; $('#kU', sh).onclick = () => undoChange(s); $$('[data-c]', sh).forEach((b) => b.onclick = () => { closeSheet(); renderStory(`#ch${b.dataset.c}`); });
+  }), 400);
 }
 
 /* ---------- Wort ersetzen & Aussprache ---------- */

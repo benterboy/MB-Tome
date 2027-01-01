@@ -73,6 +73,8 @@ export function setVolumes(s) {
   A.uiBus.gain.setTargetAtTime(A.settings.ui, t, 0.05);
   A.musicVol.gain.setTargetAtTime(A.settings.music, t, 0.08);
 }
+/** Während der Spracheingabe Musik ganz ausblenden, damit das Mikrofon nur die Stimme hört. */
+export function hush(on) { if (A.ctx) A.duck.gain.setTargetAtTime(on ? 0 : 1, A.ctx.currentTime, on ? 0.08 : 0.6); }
 export function duckMusic(on) {
   if (!A.ctx) return;
   A.duck.gain.setTargetAtTime(on ? A.settings.duckLevel : 1, A.ctx.currentTime, on ? 0.15 : 0.6);

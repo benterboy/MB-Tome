@@ -113,7 +113,7 @@ export async function aiPlan(cfg, input, signal, onText) {
   const user = `Plane einen Roman.
 HAUPTFIGUR:
 ${heroText(input.hero)}
-${input.idea ? `\nHANDLUNGSIDEE DER LESERIN/DES LESERS (unbedingt genau umsetzen):\n${input.idea}\n` : ''}${input.cast ? `\nWEITERE FIGUREN:\n${input.cast}\n` : ''}
+${input.idea ? `\nHANDLUNGSIDEE DER LESERIN/DES LESERS (unbedingt genau umsetzen):\n${input.idea}\n` : ''}${input.cast ? `\nWEITERE FIGUREN:\n${input.cast}\n` : ''}${input.rules?.length ? rulesText(input.rules) + '\n' : ''}
 Genres: ${gNames(input.genres)}
 Erzählstil: ${STYLES[input.style]?.name} (${STYLES[input.style]?.desc})
 Perspektive: ${input.pov === 'ich' ? 'Ich-Erzähler (Hauptfigur)' : 'dritte Person'}
@@ -127,12 +127,13 @@ Antworte nur mit JSON:
   if (!Array.isArray(plan.chapters) || plan.chapters.length < L.chapters) { cfg._onStatus && cfg._onStatus('Kapitelplan unvollständig – wird ergänzt …'); const p2 = await callJSON(cfg, SYSTEM, user + `\n\nWICHTIG: Das Feld "chapters" muss GENAU ${L.chapters} Einträge enthalten.`, 9000, onText, signal); if (Array.isArray(p2.chapters) && p2.chapters.length >= (plan.chapters?.length || 0)) plan = p2; }
   if (!Array.isArray(plan.chapters) || !plan.chapters.length) throw new Error('Kapitelplan unvollständig.');
   plan.chapters = plan.chapters.slice(0, L.chapters);
-  plan.words = L.words; plan.style = input.style; plan.pov = input.pov; plan.genres = input.genres; plan.hero = input.hero; plan.idea = input.idea || '';
+  plan.words = L.words; plan.style = input.style; plan.pov = input.pov; plan.genres = input.genres; plan.hero = input.hero; plan.idea = input.idea || ''; if (input.rules?.length) plan.rules = input.rules;
   return plan;
 }
 
+const rulesText = (r) => (r?.length ? `\nFESTE VORGABEN DER LESERIN/DES LESERS (gelten in der ganzen Geschichte, haben Vorrang vor allem anderen):\n${r.map((x) => '- ' + x).join('\n')}` : '');
 function planText(plan) {
-  return `TITEL: ${plan.title}\nLOGLINE: ${plan.logline || ''}\nSCHAUPLATZ: ${plan.setting || ''}\nFIGUREN:\n${(plan.characters || []).map((c) => `- ${c.name} (${c.role}): ${c.description}`).join('\n')}\nKAPITELPLAN:\n${plan.chapters.map((c, i) => `${i + 1}. ${c.title}: ${c.content}`).join('\n')}\nENDE: ${plan.ending || ''}`;
+  return `TITEL: ${plan.title}\nLOGLINE: ${plan.logline || ''}\nSCHAUPLATZ: ${plan.setting || ''}\nFIGUREN:\n${(plan.characters || []).map((c) => `- ${c.name} (${c.role}): ${c.description}`).join('\n')}\nKAPITELPLAN:\n${plan.chapters.map((c, i) => `${i + 1}. ${c.title}: ${c.content}`).join('\n')}\nENDE: ${plan.ending || ''}${rulesText(plan.rules)}`;
 }
 
 export async function aiChapter(cfg, plan, i, prevText, signal, onText) {
@@ -165,7 +166,7 @@ Antworte nur mit JSON: {"characters":[{"name":"…","gender":"m oder f","role":"
   return np;
 }
 export function pseudoPlan(story) {
-  return { title: story.title, logline: '', setting: story.hero?.place || '', characters: [{ name: story.hero?.name, role: 'Hauptfigur', description: story.hero?.traits || '' }], chapters: story.chapters.map((c) => ({ title: c.title, content: c.paras.map((p) => p.text).join(' ').slice(0, 600) })), style: story.style, genres: story.genres, pov: story.pov, words: AI_LENGTHS[story.length]?.words || 1800 };
+  return { title: story.title, logline: '', setting: story.hero?.place || '', characters: [{ name: story.hero?.name, role: 'Hauptfigur', description: story.hero?.traits || '' }], chapters: story.chapters.map((c) => ({ title: c.title, content: c.paras.map((p) => p.text).join(' ').slice(0, 600) })), style: story.style, genres: story.genres, pov: story.pov, rules: story.rules, words: AI_LENGTHS[story.length]?.words || 1800 };
 }
 
 export async function aiExtras(cfg, story, author) {
@@ -181,4 +182,83 @@ export async function aiRegie(cfg, story, ci, quotes, names, moods, signal) {
   const user = `Du führst Hörspielregie. Kapitel:\n${text}\n\nBekannte Figuren: ${names.join(', ')}\nWörtliche Reden, nummeriert:\n${quotes.map((q, i) => `${i}: ${q.text.slice(0, 90)}`).join('\n')}\n\nBestimme für JEDE Nummer aus dem Zusammenhang, wer spricht (Name wie oben, sonst kurze Bezeichnung wie "Wirtin"), das Geschlecht (m/f) und die Stimmung (genau eine von: ${moods.join(', ')}).\nAntworte nur mit JSON: {"q":[{"i":0,"who":"…","g":"m","m":"neutral"}]}`;
   const j = await callJSON(cfg, 'Du bist eine erfahrene deutsche Hörspielregisseurin. Du antwortest nur mit gültigem JSON.', user, 300 + quotes.length * 45, null, signal);
   return (j.q || []).filter((r) => quotes[r.i]).map((r) => ({ pi: quotes[r.i].pi, a: quotes[r.i].a, who: String(r.who || '').slice(0, 40), g: r.g === 'f' ? 'f' : 'm', m: moods.includes(r.m) ? r.m : 'neutral' }));
+}
+
+/* ---------- Nachträgliche Änderung der ganzen Geschichte ---------- */
+const REV = `Du bist die Autorin dieses Buches und zugleich eine genaue Lektorin. Die Leserin/der Leser wünscht eine nachträgliche Änderung. Du setzt sie in der GANZEN Geschichte folgerichtig um: nicht nur an der Stelle, an der etwas zuerst vorkommt, sondern überall, wo es Folgen hat (Dialoge, Handlung, Gedanken, Rückblicke, Andeutungen, Auflösung). Was von der Änderung nicht berührt ist, bleibt wortgleich stehen.`;
+const numbered = (ch) => ch.paras.map((p, i) => `[${i + 1}] ${p.text}`).join('\n\n');
+const wholeText = (story) => story.chapters.map((c, i) => `### KAPITEL ${i + 1}: ${c.title}\n${c.paras.map((p) => p.text).join('\n\n')}`).join('\n\n');
+
+/** Schritt 1: Was bedeutet der Wunsch für das ganze Buch? Liefert angepassten Plan und Anweisungen je Kapitel. */
+export async function aiRevisePlan(cfg, story, wish, signal, onText) {
+  const plan = story.plan ? { ...story.plan, rules: story.rules } : pseudoPlan(story); const n = plan.chapters.length;
+  const user = `${planText(plan)}\n\nDER GESCHRIEBENE TEXT:\n${wholeText(story)}\n\n${story.blurb ? `KLAPPENTEXT: ${story.blurb}\n` : ''}${story.summary ? `INHALTSANGABE: ${story.summary}\n` : ''}
+ÄNDERUNGSWUNSCH DER LESERIN/DES LESERS (genau so umsetzen):
+„${wish}“
+
+Überlege, welche Folgen das für die ganze Geschichte hat. Beispiel: Kann ein Gegenstand nicht mehr sprechen, müssen alle seine Sätze weg, niemand antwortet ihm mehr, und was er bisher verraten hat, erfahren die Figuren auf einem anderen, glaubwürdigen Weg, den du festlegst. Lege solche Ersatzlösungen EINMAL fest, damit alle Kapitel zusammenpassen.
+Der Plan hat genau ${n} Kapitel, das bleibt so. Nimm den bisherigen Titel, wenn er noch passt.
+Antworte nur mit JSON:
+{"understood":"ein kurzer Satz: was geändert wird","rules":["kurze, eindeutige Regel, die ab jetzt überall gilt"],"title":"…","subtitle":"…","setting":"…","characters":[{"name":"…","gender":"m oder f","role":"…","description":"…"}],"chapters":[{"n":1,"title":"…","content":"angepasster Inhalt dieses Kapitels","change":"was in diesem Kapitel konkret umzuschreiben ist, leer wenn nichts"}],"ending":"…","blurb":"${story.blurb ? 'angepasster Klappentext' : ''}","summary":"${story.summary ? 'angepasste Inhaltsangabe' : ''}"}`;
+  const j = await callJSON(cfg, REV, user, 12000, onText, signal);
+  if (!Array.isArray(j.chapters) || !j.chapters.length) throw new Error('Die KI hat keinen Änderungsplan geliefert.');
+  const by = new Map(j.chapters.map((c, i) => [+c.n || i + 1, c])); const str = (x, d) => (typeof x === 'string' && x.trim() ? x.trim() : d);
+  return { understood: str(j.understood, wish), rules: [...(story.rules || []), ...(Array.isArray(j.rules) && j.rules.length ? j.rules.map(String) : [wish])].slice(-12), title: str(j.title, story.title), subtitle: str(j.subtitle, story.subtitle || ''), blurb: str(j.blurb, ''), summary: str(j.summary, ''),
+    todo: plan.chapters.map((c, i) => str(by.get(i + 1)?.change, '')),
+    plan: { ...plan, setting: str(j.setting, plan.setting), ending: str(j.ending, plan.ending), characters: Array.isArray(j.characters) && j.characters.length ? j.characters : plan.characters, chapters: plan.chapters.map((c, i) => ({ ...c, title: str(by.get(i + 1)?.title, c.title), content: str(by.get(i + 1)?.content, c.content) })) } };
+}
+/** Antwort „@@ 4-6“ + neuer Text … „@@ ENDE“ lesen. null = unvollständig oder ungültig. */
+export function parseEdits(t, count) {
+  t = t.replace(/\r/g, '').replace(/^```\w*\s*$/gm, ''); const end = t.search(/^\s*@@\s*ENDE\b/mi); if (end < 0) return null; t = t.slice(0, end);
+  const parts = t.split(/^\s*@@\s*(?=\d|KEINE)/mi).slice(1); const out = [];
+  for (const x of parts) { if (/^KEINE/i.test(x)) continue; const m = x.match(/^(\d+)(?:\s*[-–]\s*(\d+))?[^\n]*(?:\n([\s\S]*))?$/); if (!m) return null; const from = +m[1], to = +(m[2] || m[1]); if (from < 1 || to < from || to > count) return null;
+    out.push({ from: from - 1, to: to - 1, paras: (m[3] || '').split(/\n\s*\n/).map((q) => q.trim().replace(/^\[\d+\]\s*/, '').replace(/^#+\s*/, '')).filter((q) => q && !/^\(?(gelöscht|entfällt|leer)\)?\.?$/i.test(q)) }); }
+  out.sort((a, b) => a.from - b.from); for (let i = 1; i < out.length; i++) if (out[i].from <= out[i - 1].to) return null;
+  return out;
+}
+/** Schritt 2: ein Kapitel anpassen – geändert werden nur die betroffenen Absätze. */
+export async function aiReviseChapter(cfg, story, job, i, focus, signal, onText) {
+  const ch = story.chapters[i], n = ch.paras.length; const prev = story.chapters[i - 1];
+  const user = `${planText({ ...job.plan, rules: job.rules })}\n\nÄNDERUNGSWUNSCH: „${job.wish}“\n${prev ? `\nENDE VON KAPITEL ${i} (bereits angepasst):\n„…${prev.paras.map((p) => p.text).join('\n\n').slice(-1500)}“\n` : ''}
+KAPITEL ${i + 1} „${ch.title}“, Absätze nummeriert:
+${numbered(ch)}
+
+${focus ? `Beim Gegenlesen fiel auf, das ist noch zu beheben: ${focus}` : `Geplante Anpassung hier: ${job.todo[i] || '(nach Plan keine – prüfe trotzdem jeden Absatz)'}`}
+
+Prüfe JEDEN Absatz gegen die festen Vorgaben und den angepassten Plan. Schreibe alle Absätze neu, die widersprechen oder auf etwas Bezug nehmen, das es nun nicht mehr gibt – in Stil, Perspektive und etwa gleicher Länge wie bisher, mit glatten Übergängen zu den Nachbarabsätzen. Nichts zusammenfassen, keine Erklärung der Änderung im Text („der Besen schwieg, denn er konnte nicht sprechen“ nur, wenn es erzählerisch nötig ist). Wörtliche Rede in „…“ mit klarem Sprecher.
+Ausgabeformat, nur die geänderten Stellen, nichts anderes:
+@@ 4-6
+Neuer Text, der die Absätze 4 bis 6 ersetzt. Mehrere Absätze durch Leerzeile trennen.
+@@ 9
+Neuer Text für Absatz 9 (leer lassen, wenn der Absatz ersatzlos entfällt)
+@@ ENDE
+Ist in diesem Kapitel nichts zu ändern, antworte nur:
+@@ KEINE
+@@ ENDE`;
+  const size = ch.paras.reduce((a, p) => a + words(p.text), 0); let extra = '';
+  for (let k = 0; k < 3; k++) {
+    const t = await call(cfg, REV, user + extra, Math.min(20000, Math.round(size * 2.6) + 1500), onText, signal); const e = parseEdits(t, n);
+    if (!e) { extra = '\n\nWICHTIG: Halte das Ausgabeformat genau ein und schließe mit der Zeile „@@ ENDE“ ab.'; cfg._onStatus && cfg._onStatus('Antwort unvollständig – wird neu angefordert …'); continue; }
+    const was = e.reduce((a, x) => a + ch.paras.slice(x.from, x.to + 1).reduce((b, p) => b + words(p.text), 0), 0), now = e.reduce((a, x) => a + x.paras.reduce((b, p) => b + words(p), 0), 0);
+    if (k < 2 && was > 150 && now < was * 0.5) { extra = `\n\nWICHTIG: Deine letzte Fassung war viel zu kurz (${now} statt etwa ${was} Wörter). Schreibe die Stellen vollständig aus.`; continue; }
+    if (e.length && !e.some((x) => x.paras.length) && e.reduce((a, x) => a + x.to - x.from + 1, 0) >= n) continue;
+    return e;
+  }
+  throw new Error(`Kapitel ${i + 1} konnte nicht angepasst werden. Bitte noch einmal versuchen.`);
+}
+/** Schritt 3: das fertige Buch gegenlesen. Liefert verbliebene Widersprüche [{chapter, problem}] */
+export async function aiReviseCheck(cfg, story, job, signal) {
+  const user = `FESTE VORGABEN:\n${job.rules.map((r) => '- ' + r).join('\n')}\nÄNDERUNGSWUNSCH: „${job.wish}“\n\nDAS ANGEPASSTE BUCH:\n${wholeText(story)}\n\nLies das Buch kritisch gegen. Nenne nur echte Fehler: Stellen, die den Vorgaben widersprechen, auf etwas Weggefallenes Bezug nehmen oder durch die Änderung unlogisch wurden. Keine Geschmacksfragen.\nAntworte nur mit JSON: {"problems":[{"chapter":1,"problem":"genaue Stelle mit kurzem Zitat und was falsch ist"}]} – bei einem fehlerfreien Buch {"problems":[]}`;
+  const j = await callJSON(cfg, REV, user, 3000, null, signal); return (Array.isArray(j.problems) ? j.problems : []).filter((p) => story.chapters[p.chapter - 1] && p.problem).map((p) => ({ chapter: +p.chapter, problem: String(p.problem) }));
+}
+/** Änderungen ins Kapitel übernehmen; Grafiken und Effekte bleiben an ihrer Stelle. Liefert Zahl geänderter Absätze. */
+export function applyEdits(ch, edits) {
+  let n = 0; for (const e of edits.slice().reverse()) {
+    const old = ch.paras.slice(e.from, e.to + 1); if (old.length === e.paras.length && old.every((p, k) => p.text === e.paras[k])) continue;
+    const img = old.find((p) => p.img)?.img || null; const neu = e.paras.map((text, k) => ({ text, sfx: old[k]?.sfx || [], img: k === 0 ? img : null }));
+    if (!neu.length && img && ch.paras[e.to + 1] && !ch.paras[e.to + 1].img) ch.paras[e.to + 1].img = img;
+    ch.paras.splice(e.from, old.length, ...neu); n += Math.max(old.length, neu.length);
+  }
+  if (!ch.paras.length) ch.paras.push({ text: '…', sfx: [], img: null });
+  if (n) ch.regie = null; return n;
 }
