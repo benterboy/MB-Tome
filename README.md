@@ -64,6 +64,9 @@ tools/               Icon-/Splash-Generator
 .github/workflows/   automatischer APK-Build
 ```
 
+## Neu in 1.9
+Speicherort für Hörbücher und Dateien in den Einstellungen wählbar. Aussprache: rund 3000 Wörter mit Spracherkennung geprüft, Lautschriften in `www/js/regie.js` (RESPELL), Prüfstand `tools/aussprache-*`.
+
 ## Neu in 1.8
 Alle langen Aufgaben (Schreiben, Ändern, Regie, Hörbuch, Export) laufen im Hintergrund: kleine Anzeige in der App, Vordergrunddienst mit Fortschritt, Fertigmeldung, Speichern ohne Nachfrage unter Musik/Downloads › MB You (`www/js/aufgaben.js`, `www/js/uhr.js`, `ReadService.java`).
 

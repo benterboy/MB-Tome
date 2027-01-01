@@ -38,6 +38,15 @@ export const RESPELL = [
   [/\bChamäleon/g, 'Kamähleon'], [/\bchamäleon/g, 'kamähleon'], [/\bChor(?=s?\b|es\b|gesang|leiter|probe|sänger)/g, 'Kohr'], [/\bChöre/g, 'Köhre'],
   [/(\b|[a-zäöüß])([Cc])harakter/g, (m, a, c) => a + (c === 'C' ? 'K' : 'k') + 'arakter'], [/\bChao(s|t)/g, 'Kao$1'], [/\bchaot/g, 'kaot'], [/\bChroni/g, 'Kroni'], [/\bchroni/g, 'kroni'], [/\bChrist(?!oph)/g, 'Krist'], [/\bchrist/g, 'krist'], [/\bChristoph/g, 'Kristof'], [/\bChrom/g, 'Krom'], [/\bChlor/g, 'Klor'], [/\bCholesterin/g, 'Kolesterin'], [/\bChemnitz/g, 'Kemnitz'],
   [/rchester/g, 'rkester'], [/\bMelanchol/g, 'Melankol'], [/\bmelanchol/g, 'melankol'],
+  // Im Hörtest (tools/aussprache-*) als falsch erkannt und mit dieser Schreibung klar besser
+  [/(B|b)rise(?=n?\b)/g, '$1riese'], [/\b(P|p)rise(?=n?\b)/g, '$1riese'], [/\bJade(?=\b|n|r)/g, 'Jahde'], [/\bPoet\b/g, 'Po-eet'], [/\bOase(?=n?\b)/g, 'Oahse'], [/\bTage\b/g, 'Tahge'], [/\bKater(?=s?\b)/g, 'Kahter'],
+  [/(?<![Mm]a)(D|d)ame\b/g, '$1ahme'], [/\bFee\b/g, 'Feh'], [/\bKaffee\b/g, 'Kaffeh'], [/\bOrchidee\b/g, 'Orchideeh'], [/\bSehnsucht/g, 'Sehn-sucht'], [/\bKaruss?ell/g, 'Karusell'],
+  [/([HhMm])äuschen\b/g, (m, a) => (/[Hh]/.test(a) ? a + 'äus-chen' : m)], [/\b(H|N)äschen\b/g, '$1äs-chen'], [/(G|g)läschen\b/g, '$1läs-chen'], [/(R|r)adieschen\b/g, '$1adies-chen'], [/(H|h)ausschuh/g, '$1aus-schuh'], [/(G|g)lasscherbe/g, '$1las-scherbe'],
+  [/\b(B|b)eeil/g, '$1e-eil'], [/\b(G|g)eirrt/g, '$1e-irrt'], [/(M|m)aschine\b/g, '$1aschiene'], [/(G|g)ardine\b/g, '$1ardiene'], [/(T|t)urbine\b/g, '$1urbiene'], [/\bRosine\b/g, 'Rosiene'], [/(L|l)awine\b/g, '$1awihne'], [/\bMine\b/g, 'Mihne'], [/\bVioline\b/g, 'Wiolihne'],
+  [/\bPinguin\b/g, 'Pingu-in'], [/(J|j)ubiläum/g, '$1ubilä-um'], [/(Z|z)ylinder/g, '$1ülinder'], [/(H|h)ymne/g, '$1ümne'], [/\bZypresse/g, 'Zü-presse'], [/(B|b)equem/g, '$1equehm'], [/\bCousin(?=s?\b)/g, 'Kusäng'], [/(C|c)hampignon/g, (m, c) => (c === 'C' ? 'S' : 's') + 'champinjong'], [/\bIngenieur/g, 'Inschenjör'],
+  [/\bMedaillon/g, 'Medalljon'], [/\bCello/g, 'Tschello'], [/\bVatikan/g, 'Watikan'], [/\b(V|v)ase(?=n?\b)/g, (m, c) => (c === 'V' ? 'W' : 'w') + 'ahse'], [/(E|e)idechse/g, '$1idekse'], [/\bService\b/g, 'Sörwis'], [/\bStil\b/g, 'Stiel'], [/\bLust\b/g, 'Lußt'], [/\bOst\b/g, 'Oßt'],
+  [/\bschob(?=en\b|st\b|\b)/g, 'schohb'], [/\bzog\b/g, 'zohk'], [/\bNixe\b/g, 'Nix-e'], [/\bRaupe\b/g, 'Raupeh'], [/\bIrrlicht/g, 'Irr-licht'], [/\bKobold/g, 'Kohbold'], [/\bLibelle/g, 'Libbelle'], [/\bDolch\b/g, 'Dollch'], [/\bSteg\b/g, 'Stehg'], [/\bAlibi/g, 'Aliebi'],
+  [/^Gras\b/g, ', Gras'], [/([.!?]) Gras\b/g, '$1 , Gras'],
   [/\bLavendel/g, 'Lawenndel'], [/\blavendel/g, 'lawenndel'], [/([a-zäöüß]{3,})lavendel/g, '$1-Lawenndel'],
 ];
 // Fuge vor Vokal hörbar machen: Kräuter|aroma
@@ -46,9 +55,10 @@ const rx = (w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 let LEX = [];
 /** Eigenes Aussprache-Wörterbuch: [{w:'Gersdorf', s:'Gerstorf'}] */
 export function setLexicon(l) { LEX = (l || []).filter((e) => e.w && e.s).map((e) => [new RegExp(`(?<![A-Za-zÄÖÜäöüß])${rx(e.w)}(?![A-Za-zÄÖÜäöüß])`, 'g'), e.s]); }
-function respell(t) { LEX.forEach(([a, b]) => { t = t.replace(a, () => b); }); RESPELL.forEach(([a, b]) => { t = t.replace(a, b); }); return t.replace(FUGE, (m, a, b) => `${a} ${b[0].toUpperCase()}${b.slice(1)}`); }
+function respell(t, own = true) { LEX.forEach(([a, b]) => { t = t.replace(a, () => b); }); if (!own) return t; RESPELL.forEach(([a, b]) => { t = t.replace(a, b); }); return t.replace(FUGE, (m, a, b) => `${a} ${b[0].toUpperCase()}${b.slice(1)}`); }
 /** Text so aufbereiten, dass er deutlich und richtig ausgesprochen wird. */
-export function pronounce(t) {
+/** own=false: für Studio-Stimmen, die Deutsch selbst richtig aussprechen (nur das eigene Wörterbuch gilt). */
+export function pronounce(t, own = true) {
   t = String(t).replace(/\s+/g, ' ').replace(/[„“”"»«‚‘›‹]/g, '').replace(/[*_#~^|<>\[\]{}\\]/g, ' ');
   ABK.forEach(([a, b]) => { t = t.replace(a, b); });
   t = t.replace(/\b(\d{1,2}):(\d{2})(?:\s*Uhr)?/g, (_, h, m) => (+h === 1 ? 'ein' : num(+h)) + ' Uhr' + (+m ? ' ' + num(+m) : ''))
@@ -65,7 +75,7 @@ export function pronounce(t) {
   t = t.replace(/\s*[–—]\s*|\s-\s/g, ', ').replace(/\s*(?:…|\.{2,})\s*(?=[a-zäöü])/g, ', ').replace(/…|\.{2,}/g, '.').replace(/[()]/g, ', ').replace(/;/g, ',')
     .replace(/([!?])[\s!?.]+(?=\s|$)/g, '$1').replace(/\s+([,.!?:])/g, '$1').replace(/,(?:\s*,)+/g, ',').replace(/,\s*([.!?:])/g, '$1').replace(/([.!?:]),/g, '$1').replace(/^[\s,.:;!?]+/, '').replace(/\s+/g, ' ').trim();
   if (!/[a-zäöüß0-9]/i.test(t)) return '';
-  t = respell(t.replace(/(^|[\s(])['‘’`´]+/g, '$1').replace(/['‘’`´]+(?=[\s,.!?:]|$)/g, ''));
+  t = respell(t.replace(/(^|[\s(])['‘’`´]+/g, '$1').replace(/['‘’`´]+(?=[\s,.!?:]|$)/g, ''), own);
   if (/[,:]$/.test(t)) t = t.slice(0, -1) + (/:$/.test(t) ? '.' : ','); else if (!/[.!?]$/.test(t)) t += ',';
   return t;
 }

@@ -74,7 +74,7 @@ class StudioError extends Error { constructor(m, status) { super(m); this.status
 async function synthStudio(group, cfg, signal) {
   const pace = cfg.rate < 0.9 ? 'slow, unhurried pace' : cfg.rate > 1.08 ? 'brisk pace' : 'calm, natural pace';
   const vs = [...new Set(group.segs.map((s) => s.v))]; const nm = (v) => 'S' + (vs.indexOf(v) + 1);
-  const parts = group.segs.map((s) => ({ text: s.say, speechMetadata: { ...(vs.length > 1 ? { speaker: nm(s.v) } : {}), style: s.q ? MOODS[s.mood].style || 'natural conversation' : `${s.mood === 'neutral' ? 'warm audiobook narrator' : MOODS[s.mood].style}, ${pace}` } }));
+  const parts = group.segs.map((s) => ({ text: (s.src && pronounce(s.src, false)) || s.say, speechMetadata: { ...(vs.length > 1 ? { speaker: nm(s.v) } : {}), style: s.q ? MOODS[s.mood].style || 'natural conversation' : `${s.mood === 'neutral' ? 'warm audiobook narrator' : MOODS[s.mood].style}, ${pace}` } }));
   const V = (v) => ({ prebuiltVoiceConfig: { voiceName: voiceById(v).gem } });
   const body = JSON.stringify({ contents: [{ role: 'user', parts }], generationConfig: { responseModalities: ['AUDIO'], speechConfig: vs.length > 1 ? { multiSpeakerVoiceConfig: { speakerVoiceConfigs: vs.map((v) => ({ speaker: nm(v), voiceConfig: V(v) })) } } : { voiceConfig: V(vs[0]) } } });
   const key = cfg.studioModel + paraKey(body) + body.length; const hit = await dbDo('readonly', (s) => s.get(key)); if (hit) return decodeAny(hit.b, hit.m);
@@ -96,7 +96,7 @@ export function script(story, cast, ci, pi, cfg) {
   const out = []; direct(story, cast, ci, cfg).forEach((p, i) => { if (i < pi) return; let first = true;
     p.segs.forEach((s) => { const t = p.text.slice(s.a, s.b); flow(sentences(t)).forEach((c, k) => { const raw = t.slice(c.a, c.b); const say = pronounce(raw); if (!say) return;
       const prev = out[out.length - 1]; const gap = first ? GAP.para : k === 0 ? (prev?.v !== s.v ? (/[,:]["”“»«]?\s*$/.test(p.text.slice(0, s.a + c.a).trim()) || /^["”“»«]?\s*,/.test(raw) ? 0.12 : GAP.turn) : GAP.stop) : prev.end === 'comma' ? GAP.comma : GAP.stop;
-      out.push({ key: p.key, ci, pi: i, len: p.text.length, a: s.a + c.a, b: s.a + c.b, say, v: s.v, who: s.who, mood: s.mood, q: s.q, end: c.end, gap }); first = false; }); }); });
+      out.push({ key: p.key, ci, pi: i, len: p.text.length, a: s.a + c.a, b: s.a + c.b, say, src: raw, v: s.v, who: s.who, mood: s.mood, q: s.q, end: c.end, gap }); first = false; }); }); });
   return out;
 }
 // Zusammengehörige Sätze gemeinsam sprechen lassen – das Modell setzt dann eine durchgehende Satzmelodie
@@ -149,7 +149,7 @@ export function play(story, ci, pi, cfg, cb = {}, from0 = null) {
 function studioHint(e) { if (e.status === 429) return 'Dein Gemini-Kontingent für Sprache ist gerade aufgebraucht.'; if (e.status === 401 || e.status === 403) return 'Gemini-Schlüssel fehlt oder gilt nicht für Sprache.'; if (e.status === 503) return 'Der Studio-Sprecher ist überlastet.'; return `Studio-Sprecher: ${String(e.message || 'Fehler').slice(0, 120)}`; }
 /** Einzelne Hörprobe. */
 export function sample(text, v, mood, cfg, cb = {}) { const st = { hero: {}, chapters: [{ title: '', paras: [{ text }] }] }; return trySample(st, text, v, mood, { ...SP_DEFAULTS, ...cfg }, cb); }
-async function trySample(st, text, v, mood, cfg, cb) { stop(); const ctx = AU.initAudio(); const p = (P = { ac: new AbortController(), timers: new Set(), src: new Set() }); const items = sentences(text).map((c) => ({ say: pronounce(text.slice(c.a, c.b)), v, mood, q: true, gap: GAP.stop, key: 's', pi: 0, ci: 0 }));
+async function trySample(st, text, v, mood, cfg, cb) { stop(); const ctx = AU.initAudio(); const p = (P = { ac: new AbortController(), timers: new Set(), src: new Set() }); const items = sentences(text).map((c) => ({ say: pronounce(text.slice(c.a, c.b)), src: text.slice(c.a, c.b), v, mood, q: true, gap: GAP.stop, key: 's', pi: 0, ci: 0 }));
   let t = ctx.currentTime + 0.1; const go = (r) => { const b = ctx.createBuffer(1, r.x.length, r.sr); b.copyToChannel(r.x, 0); const n = ctx.createBufferSource(); n.buffer = b; n.playbackRate.value = r.pitch; const g = ctx.createGain(); g.gain.value = r.gain; n.connect(g).connect(AU.voiceOut()); t = Math.max(t, ctx.currentTime + 0.03); n.start(t); t += r.dur + 0.28; p.src.add(n); };
   if (cfg.engine === 'studio') (await renderStudio(items, cfg, p.ac.signal)).forEach((r) => P === p && go(r)); else for (const it of items) { const r = await renderMB(it, cfg, p); if (P !== p) return; r.forEach(go); }
   const h = setTimeout(() => { if (P === p) P = null; cb.onEnd && cb.onEnd(); }, Math.max(0, (t - ctx.currentTime) * 1000)); p.timers.add(h); }
