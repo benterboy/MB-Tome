@@ -1,5 +1,6 @@
 // Lange Aufgaben (Schreiben, Ändern, Hörbuch, Export): großes Fenster oder kleine Anzeige am Rand, laufen in beiden Fällen weiter –
 // auch wenn die App im Hintergrund oder der Bildschirm aus ist (Vordergrunddienst mit Fortschritt in der Benachrichtigung).
+import { unseen } from './uhr.js';
 let H = { session() {}, notify() {}, small() {} }; const jobs = new Set(); const locks = new Map(); let seq = 0;
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const box = () => { let b = document.getElementById('jobs'); if (!b) { b = document.createElement('div'); b.id = 'jobs'; document.body.appendChild(b); } return b; };
@@ -21,10 +22,10 @@ export function startJob(title, short = 'KI schreibt') {
     signal: ac.signal, small: false, short,
     title: (t) => { q('.jT').textContent = t; }, status: (t) => { q('.jS').textContent = t; text = t; tell(); }, bar: (x) => { f = Math.max(0, Math.min(1, x)); q('.jB').style.width = Math.max(2, f * 100) + '%'; paint(); tell(); }, set: (t) => { const m = /^(\d+) %$/.exec(t); if (m) ui.bar(m[1] / 100); else ui.status(t); },
     words: (t) => { q('.jW').textContent = t; }, note: (t) => { q('.jN').textContent = t || ''; }, abort: () => { ac.abort(); q('.jX').disabled = true; q('.jN').textContent = 'Wird beendet …'; },
-    away: () => ui.small || document.hidden,
+    away: () => ui.small || unseen(),
     shrink: () => { ui.small = true; d.hidden = true; pill.hidden = false; paint(); H.small(ui); }, grow: () => { ui.small = false; d.hidden = false; pill.hidden = true; },
     /** Braucht die Aufgabe eine Antwort, wartet sie im Kleinformat, bis der Nutzer sie antippt. */
-    attention: (t) => { if (document.hidden) H.notify('MB You', t); if (!ui.small) return Promise.resolve(); d.hidden = true; return new Promise((res) => { waiting = res; pill.hidden = false; pill.classList.add('ask'); pill.innerHTML = `<span>${esc(t)}</span>`; }); },
+    attention: (t) => { if (unseen()) H.notify('MB You', t); if (!ui.small) return Promise.resolve(); d.hidden = true; return new Promise((res) => { waiting = res; pill.hidden = false; pill.classList.add('ask'); pill.innerHTML = `<span>${esc(t)}</span>`; }); },
     /** Der Reihe nach: Aufgaben mit gleichem Namen warten aufeinander. */
     turn: async (name) => { const before = locks.get(name); let free; const mine = new Promise((r) => (free = r)); mine.short = short; locks.set(name, mine); ui.free = () => { free(); if (locks.get(name) === mine) locks.delete(name); };
       if (before) { ui.status(`Wartet, bis die andere Aufgabe fertig ist (${before.short}) …`); await Promise.race([before, new Promise((_, rej) => ac.signal.addEventListener('abort', () => { before.then(ui.free); ui.free = null; rej(new DOMException('Abgebrochen', 'AbortError')); }, { once: true }))]); ui.status(''); } },
@@ -35,6 +36,6 @@ export function startJob(title, short = 'KI schreibt') {
 }
 /** Fertigmeldung am Rand; Antippen führt zum Ergebnis. Im Hintergrund zusätzlich als Benachrichtigung. */
 export function doneNote(text, fn, action = 'Ansehen') {
-  if (document.hidden) H.notify('Fertig', text); const p = document.createElement('div'); p.className = 'jobpill done'; p.innerHTML = `<button class="go"><span>✔ ${esc(text)}</span><b>${esc(action)}</b></button><button class="x" aria-label="Schließen">×</button>`; box().appendChild(p);
+  if (unseen()) H.notify('Fertig', text); const p = document.createElement('div'); p.className = 'jobpill done'; p.innerHTML = `<button class="go"><span>✔ ${esc(text)}</span><b>${esc(action)}</b></button><button class="x" aria-label="Schließen">×</button>`; box().appendChild(p);
   p.querySelector('.go').onclick = () => { p.remove(); fn && fn(); }; p.querySelector('.x').onclick = () => p.remove(); return p;
 }

@@ -172,7 +172,7 @@ const ses = new Map(); let sesN = 0;
 export const session = async (on, title = '', key = 'read', x = {}) => {
   if (on) ses.set(key, { title, ...x }); else if (!ses.delete(key)) return; if (!MV) return; const n = ++sesN;
   if (!ses.size) { await later(1500); if (n === sesN) MV.session({ on: false }).catch(() => {}); return; }
-  const k = ses.has('read') ? 'read' : [...ses.keys()][0]; const s = ses.get(k); MV.session({ on: true, mode: k === 'read' ? 'read' : 'job', title: s.title, head: s.head || '', progress: s.progress ?? -1 }).catch(() => {});
+  const k = ses.has('read') ? 'read' : [...ses.keys()][0]; const s = ses.get(k); MV.session({ on: true, mode: k === 'read' ? 'read' : 'job', keep: [...ses.keys()].some((x) => x !== 'read'), title: s.title, head: s.head || '', progress: s.progress ?? -1 }).catch(() => {});
 };
 export const notifyDone = (title, text) => { if (MV) MV.notifyDone({ title, text }).catch(() => {}); };
 export const onControl = (fn) => { if (MV) try { MV.addListener('control', fn); } catch (e) {} };

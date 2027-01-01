@@ -10,6 +10,7 @@ import { buildPlayer, parseImport } from './player.js';
 import * as TTS from './tts.js';
 import * as SP from './sprecher.js';
 import { KI_MODELS, kiAvailable, kiStatus, kiDownload, kiRemove, kiRetryFast, kiLast } from './ki.js';
+import { unseen } from './uhr.js';
 import { startJob, doneNote, initJobs, running } from './aufgaben.js';
 import { initDictation, canDictate } from './diktat.js';
 import { listQuotes, editChapter, wordRx, countWord, replaceWord, pronounce, clean } from './regie.js';
@@ -465,7 +466,7 @@ async function writeMissing(s, ui, signal) {
 async function aiRun(s, fn, keep = false, stopMsg = '', small = false, short = 'KI schreibt') {
   if (S.settings.ai.provider === 'local' && !(await kiReady())) return false;
   const ui = startJob('Der KI-Autor plant …', short); if (small) ui.shrink(); snd('magic'); busy.set(s.id, short);
-  try { await ui.turn(S.settings.ai.provider === 'local' ? 'geraet' : 'ki'); await fn(ui, ui.signal); S.bg = ui.small; if (!document.hidden) snd('done'); return true; }
+  try { await ui.turn(S.settings.ai.provider === 'local' ? 'geraet' : 'ki'); await fn(ui, ui.signal); S.bg = ui.small; if (!unseen()) snd('done'); return true; }
   catch (e) {
     console.error(e); S.bg = ui.small; const was = ui.small; const stopped = ui.signal.aborted; if (!stopped) { snd('error'); await ui.attention('Schreiben angehalten, bitte antippen'); } ui.close(); busy.delete(s.id);
     if (stopped) { toast(stopMsg || 'Abgebrochen – bereits geschriebene Kapitel sind gespeichert. Weiter über ⋯ › „Fehlende Kapitel schreiben“.', 6000); return false; }
@@ -710,11 +711,11 @@ async function makeAudiobook(src, chs, base) {
   const stopped = err?.name === 'AbortError'; if (any < 44100 * 3) { ui.close(); if (err && !stopped) { snd('error'); toast(err.message || 'Hörbuch fehlgeschlagen', 7000); SP.notifyDone('Hörbuch angehalten', err.message || ''); } return; }
   if (err) { if (!stopped) await ui.attention('Hörbuch angehalten, bitte antippen'); ui.close(); snd('error'); const ok = await new Promise((res) => openSheet(`<h2>Aufnahme unterbrochen</h2>${stopped ? '' : `<p class="muted">${esc(err.message || '')}</p>`}<p>${mm(any / 44100)} sind fertig. Möchtest du diesen Teil speichern?</p><div class="row"><button class="btn ghost grow" id="hN">Verwerfen</button><button class="btn gold grow" id="hY">Teil speichern</button></div>`, (sh) => { $('#hN', sh).onclick = () => { closeSheet(); res(false); }; $('#hY', sh).onclick = () => { closeSheet(); res(true); }; })); if (!ok) return; base += '_Teil'; }
   if (nat) { // sofort und ohne Nachfrage sichern, auch bei ausgeschaltetem Bildschirm
-    if (!err) ui.status('Wird gespeichert …'); let r; try { r = await TTS.saveDirectCached(fin.path, base + '.m4a', 'audio/mp4', true); } catch (e) { r = null; console.warn(e); } const small = ui.small; ui.close(); if (!document.hidden) snd('done');
+    if (!err) ui.status('Wird gespeichert …'); let r; try { r = await TTS.saveDirectCached(fin.path, base + '.m4a', 'audio/mp4', true); } catch (e) { r = null; console.warn(e); } const small = ui.small; ui.close(); if (!unseen()) snd('done');
     const info = `${mm(fin.seconds)}, ${(fin.bytes / 1048576).toFixed(0)} MB`; const sheet = () => openSheet(`<h2>Hörbuch fertig</h2><p>${r ? `Gespeichert unter <b>${esc(r.folder)}</b>:<br>${esc(r.name)} (${info})` : `Das Hörbuch ist fertig (${info}), muss aber noch gespeichert werden.`}</p>${r ? `<button class="btn gold block" id="hP">${icon('play')} Anhören</button><button class="btn ghost block" id="hS" style="margin-top:10px">${icon('share')} Teilen</button>` : ''}<button class="btn ghost block" id="hO" style="margin-top:10px">${icon('folder')} ${r ? 'Zusätzlich woanders speichern' : 'Speichern'}</button>`, (sh) => {
       if (r) { $('#hP', sh).onclick = () => TTS.openSaved(r.uri, 'audio/mp4', false).catch((e) => toast(e.message, 5000)); $('#hS', sh).onclick = () => TTS.openSaved(r.uri, 'audio/mp4', true).catch((e) => toast(e.message, 5000)); }
       $('#hO', sh).onclick = async () => { try { const x = await TTS.saveCached(fin.path, base + '.m4a', 'audio/mp4'); if (!x?.cancelled) { closeSheet(); toast(`✔ Gespeichert: ${x.name}`, 5000); } } catch (e) { toast(e.message, 6000); } }; });
-    if (small || document.hidden || $('#sheet').classList.contains('show')) doneNote(`Hörbuch „${src.title}“ ist fertig`, sheet, 'Öffnen'); else sheet(); }
+    if (small || unseen() || $('#sheet').classList.contains('show')) doneNote(`Hörbuch „${src.title}“ ist fertig`, sheet, 'Öffnen'); else sheet(); }
   else { ui.close(); const n = buf.reduce((a, b) => a + b.length, 0); const h = new DataView(new ArrayBuffer(44)); const w = (o, t) => [...t].forEach((x, i) => h.setUint8(o + i, x.charCodeAt(0))); w(0, 'RIFF'); h.setUint32(4, 36 + n * 2, true); w(8, 'WAVEfmt '); h.setUint32(16, 16, true); h.setUint16(20, 1, true); h.setUint16(22, 1, true); h.setUint32(24, 44100, true); h.setUint32(28, 88200, true); h.setUint16(32, 2, true); h.setUint16(34, 16, true); w(36, 'data'); h.setUint32(40, n * 2, true); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([h, ...buf], { type: 'audio/wav' })); a.download = base + '.wav'; a.click(); doneNote(`Hörbuch „${src.title}“ ist fertig`, null, 'OK'); }
 }
 
@@ -806,7 +807,7 @@ async function regieRun(s) {
     ui.title('Die Regie liest das Buch …'); const cfg = { ...S.settings.ai, _onStatus: (t) => ui.note(t) }; const names = [...SP.buildCast(s, S.settings.sp.narrator).keys()];
     for (let i = 0; i < s.chapters.length; i++) { const ch = s.chapters[i]; if (ch.regie && ch.regie.n === ch.paras.length) continue; ui.status(`Kapitel ${i + 1} von ${s.chapters.length}: „${ch.title}“`); ui.bar(i / s.chapters.length); const q = listQuotes(ch); const list = [];
       for (let k = 0; k < q.length; k += 80) list.push(...await aiRegie(cfg, s, i, q.slice(k, k + 80), names, Object.keys(SP.MOODS), signal)); ch.regie = { n: ch.paras.length, list }; saveStories(); }
-    ui.bar(1); }, true, '', false, 'KI-Regie'); if (ok) { if (document.hidden) SP.notifyDone('Fertig', 'Die Besetzung steht.'); toast('Besetzung steht. Bühne frei!', 4000); }
+    ui.bar(1); }, true, '', false, 'KI-Regie'); if (ok) { if (unseen()) SP.notifyDone('Fertig', 'Die Besetzung steht.'); toast('Besetzung steht. Bühne frei!', 4000); }
 }
 
 /* ---------- Design ---------- */

@@ -64,6 +64,9 @@ tools/               Icon-/Splash-Generator
 .github/workflows/   automatischer APK-Build
 ```
 
+## Neu in 1.8
+Alle langen Aufgaben (Schreiben, Ändern, Regie, Hörbuch, Export) laufen im Hintergrund: kleine Anzeige in der App, Vordergrunddienst mit Fortschritt, Fertigmeldung, Speichern ohne Nachfrage unter Musik/Downloads › MB You (`www/js/aufgaben.js`, `www/js/uhr.js`, `ReadService.java`).
+
 ## Neu in 1.7
 KI auf dem Handy: Gemma 4 E4B (Apache 2.0, 3,5 GB, einmaliger Download) über LiteRT-LM, kostenlos, ohne Schlüssel, offline (`MBLlmPlugin.java`, `www/js/ki.js`; Prüfstand: `tools/ki-*`, Workflow „KI auf dem Handy prüfen“). Google-Tagesgrenze wird sofort erkannt. Schreiben läuft bei ausgeschaltetem Bildschirm weiter.
 

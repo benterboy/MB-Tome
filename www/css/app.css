@@ -183,3 +183,4 @@ button.pageinfo{border:0;background:rgba(20,14,9,.55);border-radius:999px;paddin
 .jobpill.ask{padding-left:15px;background:#8a5a12;color:#fff;animation:spw 1.4s ease-in-out infinite}
 .jobpill.done{padding:0;border-radius:16px;gap:0}.jobpill.done button{border:0;background:none;color:inherit;cursor:pointer;min-height:44px}.jobpill.done .go{display:flex;gap:12px;align-items:center;padding:8px 4px 8px 15px;text-align:left}.jobpill.done b{color:#fff;text-decoration:underline;white-space:nowrap}.jobpill.done .x{width:42px;font-size:20px}
 @media(prefers-reduced-motion:reduce){.jobpill.ask{animation:none}}
+.toast{bottom:calc(158px + var(--safe-bottom))}

@@ -115,7 +115,8 @@ public class MBVoicePlugin extends Plugin {
     public void session(PluginCall call) {
         try {
             Intent i = new Intent(getContext(), ReadService.class);
-            boolean on = Boolean.TRUE.equals(call.getBoolean("on", false));
+            boolean on = Boolean.TRUE.equals(call.getBoolean("on", false)); final boolean keep = on && Boolean.TRUE.equals(call.getBoolean("keep", false));
+            getActivity().runOnUiThread(() -> { if (getBridge().getWebView() instanceof MBWebView) ((MBWebView) getBridge().getWebView()).setKeep(keep); });
             if (on && Build.VERSION.SDK_INT >= 33 && !asked && getContext().checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) { asked = true; getActivity().requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 77); }
             if (on) {
                 boolean job = "job".equals(call.getString("mode", "read")); String t = call.getString("title", ""), h = call.getString("head", ""); int p = call.getInt("progress", -1);

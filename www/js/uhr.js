@@ -11,3 +11,8 @@ export const later = (ms = 0, signal) => new Promise((res, rej) => {
   const stop = () => { open.delete(id); clearTimeout(h); rej(new DOMException('Abgebrochen', 'AbortError')); }; const ok = () => { signal?.removeEventListener('abort', stop); res(); };
   signal?.addEventListener('abort', stop, { once: true }); if (W) { id = ++n; open.set(id, ok); W.postMessage([id, ms]); } else h = setTimeout(ok, ms);
 });
+
+// Ist die App gerade nicht zu sehen? (document.hidden allein reicht nicht: während einer Aufgabe hält die App die Seite absichtlich wach)
+let off = false; const Cap = globalThis.Capacitor;
+try { if (Cap?.isNativePlatform?.()) (Cap.registerPlugin ? Cap.registerPlugin('App') : Cap.Plugins.App).addListener('appStateChange', (e) => { off = !e.isActive; }); } catch (e) { /* nur Browser */ }
+export const unseen = () => off || document.hidden;
