@@ -1,0 +1,26 @@
+name: KI auf dem Handy prüfen
+on:
+  workflow_dispatch:
+  push: { paths: ['tools/ki-*', '.github/workflows/ki-test.yml'] }
+jobs:
+  schreiben:
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    strategy: { fail-fast: false, matrix: { m: [E2B, E4B] } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Modell laden
+        run: |
+          R=litert-community/gemma-4-${{ matrix.m }}-it-litert-lm
+          curl -s "https://huggingface.co/api/models/$R" | python3 -c "import json,sys;j=json.load(sys.stdin);print('SHA',j['sha'],'gated',j.get('gated'),j.get('cardData',{}).get('license'))"
+          curl -s "https://huggingface.co/api/models/$R/tree/main" | python3 -c "import json,sys;[print('DATEI',f['path'],f['size'],(f.get('lfs')or{}).get('oid')) for f in json.load(sys.stdin)]"
+          curl -s https://dl.google.com/dl/android/maven2/com/google/ai/edge/litertlm/litertlm-android/maven-metadata.xml | tail -12
+          curl -sfL -o /tmp/m.litertlm "https://huggingface.co/$R/resolve/main/gemma-4-${{ matrix.m }}-it.litertlm"; ls -la /tmp/m.litertlm
+          pip install -q litert-lm-api==0.21.0
+      - name: Buch schreiben und ändern
+        run: |
+          python3 tools/ki-server.py /tmp/m.litertlm > srv.log 2>&1 &
+          for i in $(seq 90); do grep -q bereit srv.log && break; sleep 2; done; tail -5 srv.log
+          node tools/ki-test.mjs || { tail -40 srv.log; exit 1; }

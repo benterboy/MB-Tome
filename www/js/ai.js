@@ -3,12 +3,13 @@
 import { GENRES, STYLES } from './genres.js';
 
 export const PROVIDERS = {
+  local: { name: 'KI auf dem Handy – kostenlos, ohne Schlüssel', keyHint: '', keyUrl: '', models: ['gemma-4-E2B-it', 'gemma-4-E4B-it'] },
   gemini: { name: 'Google Gemini', keyHint: 'AIza…', keyUrl: 'aistudio.google.com/apikey', models: ['gemini-3.8-flash', 'gemini-3.7-flash', 'gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-3.1-pro-preview', 'gemini-2.5-pro', 'gemini-2.5-flash'] },
   anthropic: { name: 'Anthropic Claude', keyHint: 'sk-ant-…', keyUrl: 'console.anthropic.com', models: ['claude-sonnet-5-5', 'claude-opus-5-5', 'claude-haiku-5-5', 'claude-fable-5-2'] },
   openai: { name: 'OpenAI ChatGPT', keyHint: 'sk-…', keyUrl: 'platform.openai.com/api-keys', models: ['gpt-5', 'gpt-5-mini', 'gpt-4.1', 'gpt-4o'] },
   custom: { name: 'Eigener Server (OpenAI-kompatibel, z. B. LM Studio, Ollama)', keyHint: 'optional', keyUrl: '', models: [] },
 };
-export const AI_DEFAULTS = { provider: 'off', keys: {}, models: { gemini: 'gemini-3.8-flash', anthropic: 'claude-sonnet-5-5', openai: 'gpt-5-mini', custom: '' }, baseUrl: 'http://192.168.0.10:1234/v1' };
+export const AI_DEFAULTS = { provider: 'off', keys: {}, models: { local: 'gemma-4-E2B-it', gemini: 'gemini-3.8-flash', anthropic: 'claude-sonnet-5-5', openai: 'gpt-5-mini', custom: '' }, baseUrl: 'http://192.168.0.10:1234/v1' };
 export function normalizeAI(c = {}) { // ältere Einstellungen übernehmen
   const n = { ...AI_DEFAULTS, ...c, keys: { ...(c.keys || {}) }, models: { ...AI_DEFAULTS.models, ...(c.models || {}) } };
   if (c.key && !c.keys) n.keys[c.provider === 'openai' ? (/openai\.com/.test(c.baseUrl || '') ? 'openai' : 'custom') : 'anthropic'] = c.key;
@@ -20,6 +21,12 @@ export const AI_LENGTHS = { short: { chapters: 3, words: 1000 }, medium: { chapt
 const keyOf = (cfg) => (cfg.keys || {})[cfg.provider] || '';
 const modelOf = (cfg) => (cfg.models || {})[cfg.provider] || PROVIDERS[cfg.provider]?.models[0];
 const oaBase = (cfg) => (cfg.provider === 'openai' ? 'https://api.openai.com/v1' : (cfg.baseUrl || '').replace(/\/$/, ''));
+
+// KI auf dem Handy: die Ausführung (natives Plugin) wird von außen gesetzt: fn({ model, system, user, maxTokens, temperature, json, onText, signal }) → Text
+let localRun = null; export const setLocalAI = (fn) => { localRun = fn; };
+const isLocal = (cfg) => cfg.provider === 'local';
+// Texte für das kleine Modell begrenzen (Kontextfenster): gleichmäßig je Kapitel kürzen
+const clip = (t, n) => (t.length <= n ? t : t.slice(0, Math.round(n * 0.6)) + ' […] ' + t.slice(-Math.round(n * 0.35)));
 
 export async function listModels(cfg) {
   const key = keyOf(cfg);
@@ -35,6 +42,7 @@ async function errText(r) { let t = ''; try { const j = await r.json(); t = j.er
 async function callOnce(cfg, system, user, maxTokens, onText, signal, json) {
   const key = keyOf(cfg); const model = modelOf(cfg); const P = cfg.provider;
   if (!P || P === 'off') throw new Error('Kein KI-Anbieter gewählt (Einstellungen › KI-Autor).');
+  if (P === 'local') { if (!localRun) throw new Error('Die KI auf dem Handy gibt es nur in der Android-App.'); const out = await localRun({ model, system, user, maxTokens, temperature: json ? 0.4 : 0.85, json, onText, signal }); if (!out.trim()) throw new Error('Die KI auf dem Handy hat keinen Text geliefert.'); return out; }
   if (P !== 'custom' && !key) throw new Error(`Bitte API-Schlüssel für ${PROVIDERS[P].name} eintragen (Einstellungen › KI-Autor).`);
   let url, headers, body, pick;
   if (P === 'gemini') {
@@ -66,7 +74,7 @@ async function callOnce(cfg, system, user, maxTokens, onText, signal, json) {
   return out;
 }
 const transient = (e) => { e.transient = true; return e; };
-const FALLBACK = { gemini: ['gemini-3.7-flash', 'gemini-3.5-flash', 'gemini-2.5-flash'], anthropic: ['claude-sonnet-5-5', 'claude-haiku-5-5'], openai: [], custom: [] };
+const FALLBACK = { local: [], gemini: ['gemini-3.7-flash', 'gemini-3.5-flash', 'gemini-2.5-flash'], anthropic: ['claude-sonnet-5-5', 'claude-haiku-5-5'], openai: [], custom: [] };
 const WAITS = [5, 10, 20, 30, 45, 60, 90];
 const sleep = (sec, signal, tick) => new Promise((res, rej) => { let left = sec; tick && tick(left); const iv = setInterval(() => { if (signal?.aborted) { clearInterval(iv); rej(new DOMException('Abgebrochen', 'AbortError')); return; } left--; tick && tick(left); if (left <= 0) { clearInterval(iv); res(); } }, 1000); });
 // Robuster Aufruf: automatische Wiederholung bei Überlastung/Netzproblemen, optional Ausweichmodell
@@ -120,7 +128,7 @@ Perspektive: ${input.pov === 'ich' ? 'Ich-Erzähler (Hauptfigur)' : 'dritte Pers
 Umfang: genau ${L.chapters} Kapitel, jedes etwa ${L.words} Wörter.
 ${input.title ? 'Titel: ' + input.title : 'Erfinde einen packenden, kurzen Titel (höchstens 6 Wörter).'}
 
-Erstelle einen lückenlosen Kapitelplan. Für jedes Kapitel beschreibe in 6–10 Sätzen konkret: wo und wann es spielt, welche Figuren auftreten (nur bereits eingeführte oder hier neu eingeführte), was genau geschieht, warum es aus dem vorherigen Kapitel folgt und womit das Kapitel endet.
+Erstelle einen lückenlosen Kapitelplan. Für jedes Kapitel beschreibe in ${isLocal(cfg) ? '4–6' : '6–10'} Sätzen konkret: wo und wann es spielt, welche Figuren auftreten (nur bereits eingeführte oder hier neu eingeführte), was genau geschieht, warum es aus dem vorherigen Kapitel folgt und womit das Kapitel endet.
 Antworte nur mit JSON:
 {"title":"…","subtitle":"…","logline":"1–2 Sätze","setting":"Ort/Zeit","characters":[{"name":"…","gender":"m oder f","role":"…","description":"Alter, Aussehen, Wesen, Ziel, Geheimnis"}],"chapters":[{"title":"…","content":"…"}],"ending":"Wie die Geschichte endet"}`;
   let plan = await callJSON(cfg, SYSTEM, user, 8000, onText, signal);
@@ -140,6 +148,7 @@ export async function aiChapter(cfg, plan, i, prevText, signal, onText) {
   const ch = plan.chapters[i]; const target = plan.words || 1800; const tail = (prevText || '').slice(-3000);
   const style = `Stil: ${STYLES[ch.style || plan.style]?.name || 'Klassisch'}. Genres: ${gNames(ch.genres || plan.genres || [])}. Perspektive: ${plan.pov === 'ich' ? 'Ich-Erzähler' : 'dritte Person'}.`;
   const base = `${planText(plan)}\n\n${i > 0 ? `WÖRTLICHES ENDE VON KAPITEL ${i}:\n„…${tail}“\n\n` : ''}Schreibe jetzt KAPITEL ${i + 1} „${ch.title}“ exakt gemäß Plan:\n${ch.content}\n${ch.extra ? '\nZusätzliche Vorgaben: ' + ch.extra + '\n' : ''}\n${style}\nLänge: mindestens ${Math.round(target * 0.9)} und etwa ${target} Wörter. Erzähle die Szenen vollständig aus, mit Dialogen. Wörtliche Rede immer in „…“; mach durch Redebegleitsätze klar, wer spricht und in welcher Stimmung (flüsterte, rief, lachte …). Schließe nahtlos an das vorige Kapitel an.\nFormat: nur der Fließtext, Absätze durch eine Leerzeile getrennt. Keine Überschrift, keine Kapitelnummer, kein Markdown.`;
+  if (isLocal(cfg)) return localChapter(cfg, plan, i, tail, style, signal, onText);
   let text = (await call(cfg, SYSTEM, base, Math.min(16000, Math.round(target * 2.4) + 600), onText, signal)).trim();
   for (let k = 0; k < 2 && words(text) < target * 0.8; k++) {
     const more = `${base}\n\nBISHER GESCHRIEBEN VON DIESEM KAPITEL (Ende):\n„…${text.slice(-2500)}“\n\nSetze das Kapitel nahtlos fort (ohne Wiederholung), bis es etwa ${target - words(text)} weitere Wörter umfasst und das geplante Kapitelende erreicht ist.`;
@@ -148,6 +157,21 @@ export async function aiChapter(cfg, plan, i, prevText, signal, onText) {
   }
   return { title: ch.title, genres: ch.genres || plan.genres, paras: text.replace(/\r/g, '').split(/\n\s*\n/).map((t) => t.trim()).filter(Boolean).map((t) => ({ text: t.replace(/^#+\s*/, ''), sfx: [], img: null })) };
 }
+
+// Kleines Modell: das Kapitel Abschnitt für Abschnitt schreiben, jeder Abschnitt bekommt nur seinen Teil des Plans
+async function localChapter(cfg, plan, i, tail, style, signal, onText) {
+  const ch = plan.chapters[i], target = plan.words || 1000; const sent = ch.content.match(/[^.!?]+[.!?]+["“]?|[^.!?]+$/g) || [ch.content]; const n = Math.max(1, Math.min(Math.round(target / 450), 6, Math.max(2, sent.length))); let text = '';
+  const people = (plan.characters || []).map((c) => `- ${c.name} (${c.role}): ${clip(String(c.description || ''), 260)}`).join('\n');
+  for (let k = 0; k < n; k++) {
+    const part = sent.slice(Math.floor(k * sent.length / n), Math.floor((k + 1) * sent.length / n)).join(' ').trim(); const before = (text || tail).slice(-1400);
+    const user = `Roman „${plan.title}“. ${plan.logline || ''}\nFIGUREN:\n${people}${rulesText(plan.rules)}\n${i > 0 ? `\nBISHER: ${plan.chapters.slice(0, i).map((c) => clip(c.content, 300)).join(' ')}\n` : ''}${ch.extra ? `\nZUSÄTZLICH: ${ch.extra}\n` : ''}${before ? `\nDIREKT DAVOR STEHT IM BUCH:\n„…${before}“\n` : ''}
+Schreibe jetzt ${k === 0 ? `den Anfang von Kapitel ${i + 1} „${ch.title}“` : 'die direkte Fortsetzung'}. Genau das geschieht in diesem Abschnitt, nicht mehr:\n${part || 'Die Szene klingt ruhig aus.'}\n
+${style} Etwa ${Math.round(target / n)} Wörter. Erzähle die Szene lebendig aus, mit Gedanken, Sinneseindrücken und Gesprächen. Wörtliche Rede in „…“, und es ist immer klar, wer spricht. Wiederhole nichts von dem, was davor steht.${k < n - 1 ? ' Die Geschichte geht danach weiter, also kein Schlusswort.' : i === plan.chapters.length - 1 ? ` Hier endet das Buch: ${plan.ending || ''}` : ''}\nNur der Erzähltext, Absätze durch eine Leerzeile getrennt, keine Überschrift.`;
+    const add = (await call(cfg, SYSTEM, user, Math.round(target / n * 3.2) + 300, (t) => onText && onText(text + '\n\n' + t), signal)).trim(); text += (text ? '\n\n' : '') + add;
+  }
+  return { title: ch.title, genres: ch.genres || plan.genres, paras: toParas(text) };
+}
+const toParas = (text) => text.replace(/\r/g, '').replace(/\*\*?([^*\n]+)\*\*?/g, '$1').split(/\n\s*\n/).map((t) => t.trim().replace(/^#+\s*/, '').replace(/"([^"\n]+)"/g, '„$1“')).filter((t) => t && !/^(-{3,}|\*{3,}|kapitel \d+.{0,60})$/i.test(t)).map((t) => ({ text: t, sfx: [], img: null }));
 
 // Fortsetzung: neue Kapitel planen, die schlüssig an das Bisherige anknüpfen
 export async function aiPlanContinuation(cfg, story, opts, signal, onText) {
@@ -187,12 +211,12 @@ export async function aiRegie(cfg, story, ci, quotes, names, moods, signal) {
 /* ---------- Nachträgliche Änderung der ganzen Geschichte ---------- */
 const REV = `Du bist die Autorin dieses Buches und zugleich eine genaue Lektorin. Die Leserin/der Leser wünscht eine nachträgliche Änderung. Du setzt sie in der GANZEN Geschichte folgerichtig um: nicht nur an der Stelle, an der etwas zuerst vorkommt, sondern überall, wo es Folgen hat (Dialoge, Handlung, Gedanken, Rückblicke, Andeutungen, Auflösung). Was von der Änderung nicht berührt ist, bleibt wortgleich stehen.`;
 const numbered = (ch) => ch.paras.map((p, i) => `[${i + 1}] ${p.text}`).join('\n\n');
-const wholeText = (story) => story.chapters.map((c, i) => `### KAPITEL ${i + 1}: ${c.title}\n${c.paras.map((p) => p.text).join('\n\n')}`).join('\n\n');
+const wholeText = (story, max) => max ? story.chapters.map((c, i) => `### KAPITEL ${i + 1}: ${c.title}\n${clip(c.paras.map((p) => p.text).join('\n'), Math.floor(max / story.chapters.length))}`).join('\n\n') : story.chapters.map((c, i) => `### KAPITEL ${i + 1}: ${c.title}\n${c.paras.map((p) => p.text).join('\n\n')}`).join('\n\n');
 
 /** Schritt 1: Was bedeutet der Wunsch für das ganze Buch? Liefert angepassten Plan und Anweisungen je Kapitel. */
 export async function aiRevisePlan(cfg, story, wish, signal, onText) {
   const plan = story.plan ? { ...story.plan, rules: story.rules } : pseudoPlan(story); const n = plan.chapters.length;
-  const user = `${planText(plan)}\n\nDER GESCHRIEBENE TEXT:\n${wholeText(story)}\n\n${story.blurb ? `KLAPPENTEXT: ${story.blurb}\n` : ''}${story.summary ? `INHALTSANGABE: ${story.summary}\n` : ''}
+  const user = `${planText(plan)}\n\nDER GESCHRIEBENE TEXT:\n${wholeText(story, isLocal(cfg) ? 22000 : 0)}\n\n${story.blurb ? `KLAPPENTEXT: ${story.blurb}\n` : ''}${story.summary ? `INHALTSANGABE: ${story.summary}\n` : ''}
 ÄNDERUNGSWUNSCH DER LESERIN/DES LESERS (genau so umsetzen):
 „${wish}“
 
@@ -218,6 +242,7 @@ export function parseEdits(t, count) {
 }
 /** Schritt 2: ein Kapitel anpassen – geändert werden nur die betroffenen Absätze. */
 export async function aiReviseChapter(cfg, story, job, i, focus, signal, onText) {
+  if (isLocal(cfg)) return localRevise(cfg, story, job, i, signal, onText);
   const ch = story.chapters[i], n = ch.paras.length; const prev = story.chapters[i - 1];
   const user = `${planText({ ...job.plan, rules: job.rules })}\n\nÄNDERUNGSWUNSCH: „${job.wish}“\n${prev ? `\nENDE VON KAPITEL ${i} (bereits angepasst):\n„…${prev.paras.map((p) => p.text).join('\n\n').slice(-1500)}“\n` : ''}
 KAPITEL ${i + 1} „${ch.title}“, Absätze nummeriert:
@@ -246,8 +271,30 @@ Ist in diesem Kapitel nichts zu ändern, antworte nur:
   }
   throw new Error(`Kapitel ${i + 1} konnte nicht angepasst werden. Bitte noch einmal versuchen.`);
 }
+// Kleines Modell: kurze Abschnitte einzeln prüfen und ändern; was nach drei Versuchen nicht gelingt, bleibt stehen und wird gemeldet
+async function localRevise(cfg, story, job, i, signal, onText) {
+  const ch = story.chapters[i]; const blocks = []; let b = null; ch.paras.forEach((p, k) => { const w = words(p.text); if (!b || b.w + w > 380) blocks.push(b = { from: k, to: k, w: 0 }); b.to = k; b.w += w; });
+  const out = []; let before = (story.chapters[i - 1]?.paras || []).slice(-2).map((p) => p.text).join('\n\n').slice(-600);
+  for (const x of blocks) {
+    const ps = ch.paras.slice(x.from, x.to + 1); const user = `Im Buch „${story.title}“ wird nachträglich etwas geändert.\nÄNDERUNG: ${job.wish}\nAB JETZT GILT:\n${job.rules.map((r) => '- ' + r).join('\n')}\nIn diesem Kapitel heißt das: ${job.todo[i] || job.understood}\n${before ? `\nDAVOR STEHT: „…${before}“\n` : ''}\nABSCHNITT, Absätze nummeriert:\n${ps.map((p, k) => `[${k + 1}] ${p.text}`).join('\n\n')}\n
+Prüfe jeden Absatz. Widerspricht er der Änderung oder bezieht er sich auf etwas, das es nicht mehr gibt, schreibe ihn neu: gleicher Stil, etwa gleiche Länge, und die Handlung geht schlüssig weiter. Alle anderen Absätze lässt du weg.
+Antworte nur in dieser Form, für jeden geänderten Absatz:
+@@ 2
+Neuer Text für Absatz 2
+@@ ENDE
+Muss nichts geändert werden, antworte nur:
+@@ KEINE
+@@ ENDE`;
+    let e = null; for (let k = 0; k < 3 && !e; k++) { const t = await call(cfg, REV, user, Math.round(x.w * 3.2) + 400, onText, signal); e = parseEdits(/@@\s*ENDE/i.test(t) ? t : t + '\n@@ ENDE', ps.length); if (e) { const was = e.reduce((a, q) => a + ps.slice(q.from, q.to + 1).reduce((c, p) => c + words(p.text), 0), 0), now = e.reduce((a, q) => a + q.paras.reduce((c, p) => c + words(p), 0), 0); if (k < 2 && was > 80 && now < was * 0.35) e = null; } }
+    if (!e) { (job.open = job.open || []).push({ chapter: i + 1, problem: `Der Abschnitt ab „${ps[0].text.slice(0, 50)}…“ ließ sich nicht sicher anpassen.` }); e = []; }
+    e.forEach((q) => out.push({ from: q.from + x.from, to: q.to + x.from, paras: q.paras }));
+    const last = e.find((q) => q.to === ps.length - 1); before = (last && last.paras.length ? last.paras.at(-1) : ps.at(-1).text).slice(-600);
+  }
+  return out;
+}
 /** Schritt 3: das fertige Buch gegenlesen. Liefert verbliebene Widersprüche [{chapter, problem}] */
 export async function aiReviseCheck(cfg, story, job, signal) {
+  if (isLocal(cfg)) return job.open || [];
   const user = `FESTE VORGABEN:\n${job.rules.map((r) => '- ' + r).join('\n')}\nÄNDERUNGSWUNSCH: „${job.wish}“\n\nDAS ANGEPASSTE BUCH:\n${wholeText(story)}\n\nLies das Buch kritisch gegen. Nenne nur echte Fehler: Stellen, die den Vorgaben widersprechen, auf etwas Weggefallenes Bezug nehmen oder durch die Änderung unlogisch wurden. Keine Geschmacksfragen.\nAntworte nur mit JSON: {"problems":[{"chapter":1,"problem":"genaue Stelle mit kurzem Zitat und was falsch ist"}]} – bei einem fehlerfreien Buch {"problems":[]}`;
   const j = await callJSON(cfg, REV, user, 3000, null, signal); return (Array.isArray(j.problems) ? j.problems : []).filter((p) => story.chapters[p.chapter - 1] && p.problem).map((p) => ({ chapter: +p.chapter, problem: String(p.problem) }));
 }
