@@ -71,5 +71,8 @@ export async function shareFile(name, base64, mime, onProg) { if (!MB) return nu
 /** Ohne Nachfrage in den Ordner „MB You“ unter Musik bzw. Downloads speichern (geht auch im Hintergrund). */
 export async function saveDirect(name, base64, mime, onProg) { return MB.saveDirect({ name, mime, path: await toCache(name, base64, onProg) }); }
 export const saveDirectCached = (path, name, mime, keep) => MB.saveDirect({ path, name, mime, keep });
+export const folders = () => MB.folders();
+export const pickFolder = (slot) => MB.pickFolder({ slot });
+export const resetFolder = (slot) => MB.resetFolder({ slot });
 export const openSaved = (uri, mime, share) => MB.openSaved({ uri, mime, share });
 export async function saveCached(path, name, mime) { return MB.saveAs({ name, mime, path }); }

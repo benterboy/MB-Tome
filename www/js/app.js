@@ -16,7 +16,7 @@ import { initDictation, canDictate } from './diktat.js';
 import { listQuotes, editChapter, wordRx, countWord, replaceWord, pronounce, clean } from './regie.js';
 import { exportPDF, saveFile, renderBook, layoutBook, drawPage, fileName, b64FromBytes } from './book.js';
 
-const VERSION = '1.8.0';
+const VERSION = '1.9.0';
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -695,7 +695,7 @@ function audiobookSheet(s) {
   const c = S.settings.sp; const words = (i) => countWords(s.chapters[i].paras.map((p) => p.text).join(' ')); const mins = (n) => Math.max(1, Math.round(n / 125 / (c.rate / 0.94)));
   openSheet(`<h2>Hörbuch speichern</h2><p class="muted" style="font-size:13px;margin-top:-6px">Mit denselben Sprechern und Rollen wie beim Vorlesen, als Tondatei (.m4a) für jeden Player. Musik ist nicht enthalten.</p>
     <label class="f"><span>Dateiname</span><input class="inp" id="aN" value="${esc(safeName(s.title))}"></label><label class="f"><span>Umfang</span><select class="inp" id="aC"><option value="all">Ganzes Buch (etwa ${mins(s.chapters.reduce((a, _, i) => a + words(i), 0))} Minuten Hörzeit)</option>${s.chapters.map((x, i) => `<option value="${i}">Kapitel ${i + 1}: ${esc(x.title)} (etwa ${mins(words(i))} Min.)</option>`).join('')}</select></label>
-    ${c.engine === 'studio' ? '<p class="muted" style="font-size:12.5px">Studio-Sprecher: Jeder noch nicht gehörte Abschnitt verbraucht Gemini-Kontingent.</p>' : ''}<p class="muted" style="font-size:12.5px">Das Handy rechnet dabei eine Weile. Du kannst währenddessen lesen, die App verlassen oder den Bildschirm ausschalten. Fertig liegt es unter Musik › MB You. Im Kühlmodus (Klang › Sprecher) dauert es länger, bleibt aber kühler.</p><button class="btn gold block" id="aGo">${icon('sound')} Hörbuch erstellen</button>`, (sh) => {
+    ${c.engine === 'studio' ? '<p class="muted" style="font-size:12.5px">Studio-Sprecher: Jeder noch nicht gehörte Abschnitt verbraucht Gemini-Kontingent.</p>' : ''}<p class="muted" style="font-size:12.5px">Das Handy rechnet dabei eine Weile. Du kannst währenddessen lesen, die App verlassen oder den Bildschirm ausschalten. Den Ordner dafür legst du unter Einstellungen › Speicherort fest. Im Kühlmodus (Klang › Sprecher) dauert es länger, bleibt aber kühler.</p><button class="btn gold block" id="aGo">${icon('sound')} Hörbuch erstellen</button>`, (sh) => {
     $('#aGo', sh).onclick = () => { const v = $('#aC', sh).value; let n = safeName($('#aN', sh).value); if (v !== 'all') n += `_Kapitel_${+v + 1}`; closeSheet(); stopReading(); AU.stopMusic(); makeAudiobook(s, v === 'all' ? s.chapters.map((_, i) => i) : [+v], n); };
   });
 }
@@ -712,7 +712,7 @@ async function makeAudiobook(src, chs, base) {
   if (err) { if (!stopped) await ui.attention('Hörbuch angehalten, bitte antippen'); ui.close(); snd('error'); const ok = await new Promise((res) => openSheet(`<h2>Aufnahme unterbrochen</h2>${stopped ? '' : `<p class="muted">${esc(err.message || '')}</p>`}<p>${mm(any / 44100)} sind fertig. Möchtest du diesen Teil speichern?</p><div class="row"><button class="btn ghost grow" id="hN">Verwerfen</button><button class="btn gold grow" id="hY">Teil speichern</button></div>`, (sh) => { $('#hN', sh).onclick = () => { closeSheet(); res(false); }; $('#hY', sh).onclick = () => { closeSheet(); res(true); }; })); if (!ok) return; base += '_Teil'; }
   if (nat) { // sofort und ohne Nachfrage sichern, auch bei ausgeschaltetem Bildschirm
     if (!err) ui.status('Wird gespeichert …'); let r; try { r = await TTS.saveDirectCached(fin.path, base + '.m4a', 'audio/mp4', true); } catch (e) { r = null; console.warn(e); } const small = ui.small; ui.close(); if (!unseen()) snd('done');
-    const info = `${mm(fin.seconds)}, ${(fin.bytes / 1048576).toFixed(0)} MB`; const sheet = () => openSheet(`<h2>Hörbuch fertig</h2><p>${r ? `Gespeichert unter <b>${esc(r.folder)}</b>:<br>${esc(r.name)} (${info})` : `Das Hörbuch ist fertig (${info}), muss aber noch gespeichert werden.`}</p>${r ? `<button class="btn gold block" id="hP">${icon('play')} Anhören</button><button class="btn ghost block" id="hS" style="margin-top:10px">${icon('share')} Teilen</button>` : ''}<button class="btn ghost block" id="hO" style="margin-top:10px">${icon('folder')} ${r ? 'Zusätzlich woanders speichern' : 'Speichern'}</button>`, (sh) => {
+    const info = `${mm(fin.seconds)}, ${(fin.bytes / 1048576).toFixed(0)} MB`; const sheet = () => openSheet(`<h2>Hörbuch fertig</h2><p>${r ? `Gespeichert unter <b>${esc(r.folder)}</b>:<br>${esc(r.name)} (${info})` : `Das Hörbuch ist fertig (${info}), muss aber noch gespeichert werden.`}${r?.lost ? '<br><span style="color:var(--danger)">Dein gewählter Ordner war nicht erreichbar.</span>' : ''}</p>${r ? `<button class="btn gold block" id="hP">${icon('play')} Anhören</button><button class="btn ghost block" id="hS" style="margin-top:10px">${icon('share')} Teilen</button>` : ''}<button class="btn ghost block" id="hO" style="margin-top:10px">${icon('folder')} ${r ? 'Zusätzlich woanders speichern' : 'Speichern'}</button>`, (sh) => {
       if (r) { $('#hP', sh).onclick = () => TTS.openSaved(r.uri, 'audio/mp4', false).catch((e) => toast(e.message, 5000)); $('#hS', sh).onclick = () => TTS.openSaved(r.uri, 'audio/mp4', true).catch((e) => toast(e.message, 5000)); }
       $('#hO', sh).onclick = async () => { try { const x = await TTS.saveCached(fin.path, base + '.m4a', 'audio/mp4'); if (!x?.cancelled) { closeSheet(); toast(`✔ Gespeichert: ${x.name}`, 5000); } } catch (e) { toast(e.message, 6000); } }; });
     if (small || unseen() || $('#sheet').classList.contains('show')) doneNote(`Hörbuch „${src.title}“ ist fertig`, sheet, 'Öffnen'); else sheet(); }
@@ -914,12 +914,18 @@ async function buildExport(s, fmt, L) {
 function persistObj(s) { s.updated = Date.now(); saveStories(); }
 const safeName = (n) => String(n || 'Geschichte').replace(/[\\/:*?"<>|]+/g, '').trim().slice(0, 80) || 'Geschichte';
 // Speichern: Android-Dialog „Speichern unter“ (Ordner + Dateiname wählbar) oder Teilen
+/** Meldung nach dem Speichern: Ordner nennen, mit einem Tipp öffnen. */
+function savedNote(r, mime, share) {
+  if (r.lost) toast(`Dein gewählter Ordner war nicht erreichbar. Gesichert unter ${r.folder}.`, 7000);
+  doneNote(`${r.name} gespeichert: ${r.folder}`, () => TTS.openSaved(r.uri, mime, share).catch((e) => toast(e.message, 5000)), share ? 'Teilen' : 'Öffnen');
+}
 async function saveOut(name, b64, mime, share) {
   if (!b64 || !b64.length) { toast('Export leer – bitte erneut versuchen.', 5000); return false; }
   if (TTS.isNative()) {
     const L = loader(share ? 'Wird zum Teilen vorbereitet …' : 'Datei wird übergeben …', '');
     try {
       if (share) { await TTS.shareFile(name, b64, mime, (p) => L.set(Math.round(p * 100) + ' %')); L.close(); return true; }
+      if (!S.settings.askSave) { const r = await TTS.saveDirect(name, b64, mime, (p) => L.set(Math.round(p * 100) + ' %')); L.close(); snd('done'); savedNote(r, mime); return true; }
       const r = await TTS.saveAs(name, b64, mime, (p) => L.set(Math.round(p * 100) + ' %')); L.close();
       if (!r || r.cancelled) { toast('Speichern abgebrochen.'); return false; }
       toast(`✔ Gespeichert: ${r.name || name} (${((r.bytes || 0) / 1048576).toFixed(1).replace('.', ',')} MB)`, 4500); snd('done'); return true;
@@ -929,7 +935,7 @@ async function saveOut(name, b64, mime, share) {
 }
 function exportSheet(s) {
   if (!s) return;
-  openSheet(`<h2>Speichern & Exportieren</h2><p class="muted" style="margin-top:-6px;font-size:13px">„${esc(s.title)}“ – wähle Dateiname und Format. ${TTS.isNative() ? 'Danach öffnet sich der Android-Dialog, in dem du den Speicherort (z. B. Downloads oder Dokumente) wählst.' : ''}</p>
+  openSheet(`<h2>Speichern & Exportieren</h2><p class="muted" style="margin-top:-6px;font-size:13px">„${esc(s.title)}“ – wähle Dateiname und Format. ${TTS.isNative() ? (S.settings.askSave ? 'Danach fragt Android, wohin die Datei soll.' : 'Den Ordner legst du unter Einstellungen › Speicherort fest.') : ''}</p>
     <label class="f"><span>Dateiname</span><input class="inp" id="xName" value="${esc(safeName(s.title))}"></label>
     <div class="seg" id="xMode" style="margin-bottom:12px"><button data-k="save" class="on">${icon('save')} Auf Gerät speichern</button><button data-k="share">${icon('share')} Teilen</button></div>
     <button class="list-btn" id="xAudio">${icon('sound')}<span class="grow"><b>Hörbuch zum Anhören</b> <small class="muted">.m4a</small><br><small class="muted">Tondatei mit den Vorlesestimmen, ganzes Buch oder einzelne Kapitel</small></span></button>
@@ -940,11 +946,19 @@ function exportSheet(s) {
       const f = FORMATS.find((x) => x.id === b.dataset.f); let base = safeName($('#xName', sh).value); if (f.id === 'cover') base += '_Cover'; if (f.id === 'back') base += '_Rueckseite';
       const name = base + '.' + f.ext; closeSheet(); const L = startJob(f.name + ' wird erstellt …', f.name); await pause(60);
       try { const b64 = await buildExport(JSON.parse(JSON.stringify(s)), f.id, L); const away = L.away();
-        if (away && TTS.isNative()) { const r = await TTS.saveDirect(name, b64, f.mime); L.close(); doneNote(`${f.name} gespeichert: ${r.folder}`, () => TTS.openSaved(r.uri, f.mime, mode === 'share').catch((e) => toast(e.message, 5000)), mode === 'share' ? 'Teilen' : 'Öffnen'); }
+        if (away && TTS.isNative()) { const r = await TTS.saveDirect(name, b64, f.mime); L.close(); savedNote(r, f.mime, mode === 'share'); }
         else { L.close(); await saveOut(name, b64, f.mime, mode === 'share'); } }
       catch (e) { L.close(); snd('error'); toast(e.message || 'Export fehlgeschlagen', 6000); console.error(e); }
     });
   });
+}
+/** Speicherort: je ein Ordner für Hörbücher und für alle anderen Dateien. */
+async function placeCard(el) {
+  let p; try { p = await TTS.folders(); } catch (e) { el.textContent = e.message; return; } const row = (k, n) => `<div style="margin-bottom:16px"><b>${n}</b><p style="margin:3px 0 8px;font-size:13.5px;overflow-wrap:anywhere">${esc(p[k].name)}${p[k].ok ? '' : ' <span style="color:var(--danger)">– nicht erreichbar, bitte neu wählen</span>'}</p><div class="row"><button class="btn small" data-o="${k}">${icon('folder')} Ordner wählen</button>${p[k].own ? `<button class="btn ghost small" data-z="${k}">Standard</button>` : ''}</div></div>`;
+  el.innerHTML = `${row('ton', 'Hörbücher')}${row('datei', 'Bücher, Bilder und Sicherungen')}<label class="row"><input type="checkbox" id="oAsk" ${S.settings.askSave ? 'checked' : ''}> <span>Bei Büchern, Bildern und Sicherungen jedes Mal fragen</span></label>
+    <p class="muted" style="font-size:12px;margin-bottom:0">Android erlaubt den Ordner „Download“ selbst und den Hauptspeicher nicht. Lege dort einfach einen Unterordner an.</p>`;
+  $$('[data-o]', el).forEach((b) => b.onclick = async () => { try { const r = await TTS.pickFolder(b.dataset.o); if (!r.cancelled) { snd('ok'); toast(`Ab jetzt: ${r.name}`, 4000); } } catch (e) { toast(e.message, 6000); } if (el.isConnected) placeCard(el); });
+  $$('[data-z]', el).forEach((b) => b.onclick = async () => { await TTS.resetFolder(b.dataset.z); placeCard(el); }); $('#oAsk', el).onchange = (e) => { S.settings.askSave = e.target.checked; saveSettings(); };
 }
 /** Einstellungen der KI auf dem Handy: Modellwahl, Download mit Fortschritt, Probe, Löschen. */
 async function localFields(f) {
@@ -1006,9 +1020,10 @@ VIEWS.settings = (arg) => {
       <div id="aiFields"></div></div>
     <div class="sec-title">Vorlesen</div><div class="card"><p class="muted" style="margin-top:0;font-size:13px">MB You hat eigene, fest eingebaute Sprecher. Auswahl, Besetzung und Ausdruck stellst du im Leser unter <b>Klang › Sprecher</b> ein. Handystimmen wie <b>MB Speaker</b> sind dort weiter wählbar.</p>
       ${TTS.isNative() ? `<button class="btn ghost small" id="ttsSet">Android-Sprachausgabe öffnen</button>` : ''}</div>
+    ${TTS.isNative() ? `<div class="sec-title">Speicherort</div><div class="card" id="orte"></div>` : ''}
     <div class="sec-title">Daten</div><div class="card"><div class="kv"><span>Gespeicherte Geschichten</span><b>${S.stories.length}</b></div><div class="kv"><span>Version</span><b>${VERSION}</b></div>
       <button class="btn ghost small" id="wipe" style="margin-top:12px;color:var(--danger)">Alle Geschichten löschen</button></div>`;
-  const v = $('#view');
+  const v = $('#view'); if ($('#orte', v)) placeCard($('#orte', v));
   $$('#th button', v).forEach((b) => b.onclick = () => { st.theme = b.dataset.k; saveSettings(); applyTheme(); $$('#th button', v).forEach((x) => x.classList.toggle('on', x === b)); });
   $('#uiS', v).onchange = (e) => { st.uiSound = e.target.checked; saveSettings(); }; bindRange(v, 'uiV', (x) => { st.ui = x; saveSettings(); AU.setVolumes(st); AU.ui('ok'); }, (x) => Math.round(x * 100) + '%');
   $('#jingle', v).onclick = () => AU.playJingle();
