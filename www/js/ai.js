@@ -53,7 +53,7 @@ async function httpError(res, cfg, model) {
 async function callOnce(cfg, system, user, maxTokens, onText, signal, json) {
   const key = keyOf(cfg); const model = modelOf(cfg); const P = cfg.provider;
   if (!P || P === 'off') throw new Error('Kein KI-Anbieter gewählt (Einstellungen › KI-Autor).');
-  if (P === 'local') { if (!localRun) throw new Error('Die KI auf dem Handy gibt es nur in der Android-App.'); const out = await localRun({ model, system, user, maxTokens, temperature: json ? 0.4 : 0.85, json, onText, signal, note: cfg._onStatus }); if (!out.trim()) throw new Error('Die KI auf dem Handy hat keinen Text geliefert.'); return out; }
+  if (P === 'local') { if (!localRun) throw new Error('Die KI auf dem Handy gibt es nur in der Android-App.'); const out = await localRun({ model, system, user, maxTokens, temperature: cfg.temp ?? (json ? 0.4 : 0.7), json, onText, signal, note: cfg._onStatus }); if (!out.trim()) throw new Error('Die KI auf dem Handy hat keinen Text geliefert.'); return out; }
   if (P !== 'custom' && !key) throw new Error(`Bitte API-Schlüssel für ${PROVIDERS[P].name} eintragen (Einstellungen › KI-Autor).`);
   let url, headers, body, pick;
   if (P === 'gemini') {
@@ -172,15 +172,16 @@ export async function aiChapter(cfg, plan, i, prevText, signal, onText) {
 }
 
 // Kleines Modell: das Kapitel Abschnitt für Abschnitt schreiben, jeder Abschnitt bekommt nur seinen Teil des Plans
+const LSYS = `Du bist eine erfahrene deutsche Autorin. Du schreibst natürliches, fehlerfreies Deutsch: klare Sätze, gebräuchliche Wörter, richtige Grammatik. Du erfindest keine Wörter, stapelst keine Vergleiche und Adjektive und wiederholst dich nicht. Du erzählst, was geschieht: Handlung und Gespräche stehen im Vordergrund, dazu wenige treffende Einzelheiten.`;
 async function localChapter(cfg, plan, i, tail, style, signal, onText) {
   const ch = plan.chapters[i], target = plan.words || 1000; const sent = ch.content.match(/[^.!?]+[.!?]+["“]?|[^.!?]+$/g) || [ch.content]; const n = Math.max(1, Math.min(Math.round(target / 450), 6, Math.max(2, sent.length))); let text = '';
   const people = (plan.characters || []).map((c) => `- ${c.name} (${c.role}): ${clip(String(c.description || ''), 260)}`).join('\n');
   for (let k = 0; k < n; k++) {
-    const part = sent.slice(Math.floor(k * sent.length / n), Math.floor((k + 1) * sent.length / n)).join(' ').trim(); const before = (text || tail).slice(-1400);
+    const part = sent.slice(Math.floor(k * sent.length / n), Math.floor((k + 1) * sent.length / n)).join(' ').trim(); const before = (text || tail).slice(-2200);
     const user = `Roman „${plan.title}“. ${plan.logline || ''}\nFIGUREN:\n${people}${rulesText(plan.rules)}\n${i > 0 ? `\nBISHER: ${plan.chapters.slice(0, i).map((c) => clip(c.content, 300)).join(' ')}\n` : ''}${ch.extra ? `\nZUSÄTZLICH: ${ch.extra}\n` : ''}${before ? `\nDIREKT DAVOR STEHT IM BUCH:\n„…${before}“\n` : ''}
 Schreibe jetzt ${k === 0 ? `den Anfang von Kapitel ${i + 1} „${ch.title}“` : 'die direkte Fortsetzung'}. Genau das geschieht in diesem Abschnitt, nicht mehr:\n${part || 'Die Szene klingt ruhig aus.'}\n
-${style} Etwa ${Math.round(target / n)} Wörter. Erzähle die Szene lebendig aus, mit Gedanken, Sinneseindrücken und Gesprächen. Wörtliche Rede in „…“, und es ist immer klar, wer spricht. Wiederhole nichts von dem, was davor steht.${k < n - 1 ? ' Die Geschichte geht danach weiter, also kein Schlusswort.' : i === plan.chapters.length - 1 ? ` Hier endet das Buch: ${plan.ending || ''}` : ''}\nNur der Erzähltext, Absätze durch eine Leerzeile getrennt, keine Überschrift.`;
-    const add = (await call(cfg, SYSTEM, user, Math.round(target / n * 3.2) + 300, (t) => onText && onText(text + '\n\n' + t), signal)).trim(); text += (text ? '\n\n' : '') + add;
+${style} Etwa ${Math.round(target / n)} Wörter. Erzähle die Szene aus, mit Handlung und Gesprächen. Wörtliche Rede in „…“, und es ist immer klar, wer spricht. Wiederhole nichts von dem, was davor steht.${k < n - 1 ? ' Die Geschichte geht danach weiter, also kein Schlusswort.' : i === plan.chapters.length - 1 ? ` Hier endet das Buch: ${plan.ending || ''}` : ''}\nNur der Erzähltext, Absätze durch eine Leerzeile getrennt, keine Überschrift.`;
+    const add = (await call(cfg, LSYS, user, Math.round(target / n * 3.2) + 300, (t) => onText && onText(text + '\n\n' + t), signal)).trim(); text += (text ? '\n\n' : '') + add;
   }
   return { title: ch.title, genres: ch.genres || plan.genres, paras: toParas(text) };
 }
@@ -237,7 +238,8 @@ export async function aiRevisePlan(cfg, story, wish, signal, onText) {
 Der Plan hat genau ${n} Kapitel, das bleibt so. Nimm den bisherigen Titel, wenn er noch passt.
 Antworte nur mit JSON:
 {"understood":"ein kurzer Satz: was geändert wird","rules":["kurze, eindeutige Regel, die ab jetzt überall gilt"],"title":"…","subtitle":"…","setting":"…","characters":[{"name":"…","gender":"m oder f","role":"…","description":"…"}],"chapters":[{"n":1,"title":"…","content":"angepasster Inhalt dieses Kapitels","change":"was in diesem Kapitel konkret umzuschreiben ist, leer wenn nichts"}],"ending":"…","blurb":"${story.blurb ? 'angepasster Klappentext' : ''}","summary":"${story.summary ? 'angepasste Inhaltsangabe' : ''}"}`;
-  const j = await callJSON(cfg, REV, user, 12000, onText, signal);
+  const small = `BUCH „${plan.title}“:\n${wholeText(story, 20000)}\n\nDie Leserin wünscht nachträglich diese Änderung: „${wish}“\n\nFormuliere daraus Regeln für das ganze Buch. Die erste Regel sagt unmissverständlich, was nicht mehr vorkommen darf, mit allem, was dazugehört (Beispiel: „Der Hund lebt nicht mehr bei Anna: Er kommt in keiner Szene vor, niemand ruft oder füttert ihn.“). Die zweite Regel legt fest, wie die Handlung stattdessen vorankommt. Höchstens drei Regeln. Sag danach je Kapitel in ein bis zwei Sätzen, was umzuschreiben ist.\nAntworte nur mit JSON: {"understood":"ein kurzer Satz","rules":["…","…"],"chapters":[{"n":1,"change":"…"}]}`;
+  const j = isLocal(cfg) ? await callJSON(cfg, LREV, small, 1500, onText, signal) : await callJSON(cfg, REV, user, 12000, onText, signal);
   if (!Array.isArray(j.chapters) || !j.chapters.length) throw new Error('Die KI hat keinen Änderungsplan geliefert.');
   const by = new Map(j.chapters.map((c, i) => [+c.n || i + 1, c])); const str = (x, d) => (typeof x === 'string' && x.trim() ? x.trim() : d);
   return { understood: str(j.understood, wish), rules: [...(story.rules || []), ...(Array.isArray(j.rules) && j.rules.length ? j.rules.map(String) : [wish])].slice(-12), title: str(j.title, story.title), subtitle: str(j.subtitle, story.subtitle || ''), blurb: str(j.blurb, ''), summary: str(j.summary, ''),
@@ -284,24 +286,26 @@ Ist in diesem Kapitel nichts zu ändern, antworte nur:
   }
   throw new Error(`Kapitel ${i + 1} konnte nicht angepasst werden. Bitte noch einmal versuchen.`);
 }
-// Kleines Modell: kurze Abschnitte einzeln prüfen und ändern; was nach drei Versuchen nicht gelingt, bleibt stehen und wird gemeldet
+// Kleines Modell: erst Absatz für Absatz prüfen (ja/nein), dann nur die betroffenen Stellen neu schreiben und das Ergebnis noch einmal prüfen
+const LREV = 'Du bist eine genaue deutsche Lektorin und Kinderbuch- und Romanautorin. Du schreibst klares, fehlerfreies, natürliches Deutsch mit einfachen Sätzen und gebräuchlichen Wörtern.';
+async function localFind(cfg, job, paras, signal) {
+  const user = `NEUE REGELN FÜR DAS BUCH:\n${job.rules.map((r) => '- ' + r).join('\n')}\n\nABSÄTZE:\n${paras.map((t, k) => `[${k + 1}] ${t}`).join('\n\n')}\n\nPrüfe jeden Absatz einzeln: Verstößt er gegen eine der neuen Regeln, oder reagiert darin jemand auf etwas, das nach den Regeln gar nicht geschehen kann?\nAntworte für jeden Absatz mit genau einer Zeile, sonst nichts:\n1: ja oder nein, mit höchstens sechs Wörtern Grund`;
+  const t = await call({ ...cfg, temp: 0.1 }, LREV, user, 60 + paras.length * 30, null, signal); const hit = new Set();
+  t.split('\n').forEach((l) => { const m = l.match(/^\W*(\d+)\W+\s*(ja|nein)\b/i); if (m && /ja/i.test(m[2]) && +m[1] >= 1 && +m[1] <= paras.length) hit.add(+m[1] - 1); }); return hit;
+}
 async function localRevise(cfg, story, job, i, signal, onText) {
-  const ch = story.chapters[i]; const blocks = []; let b = null; ch.paras.forEach((p, k) => { const w = words(p.text); if (!b || b.w + w > 380) blocks.push(b = { from: k, to: k, w: 0 }); b.to = k; b.w += w; });
-  const out = []; let before = (story.chapters[i - 1]?.paras || []).slice(-2).map((p) => p.text).join('\n\n').slice(-600);
-  for (const x of blocks) {
-    const ps = ch.paras.slice(x.from, x.to + 1); const user = `Im Buch „${story.title}“ wird nachträglich etwas geändert.\nÄNDERUNG: ${job.wish}\nAB JETZT GILT:\n${job.rules.map((r) => '- ' + r).join('\n')}\nIn diesem Kapitel heißt das: ${job.todo[i] || job.understood}\n${before ? `\nDAVOR STEHT: „…${before}“\n` : ''}\nABSCHNITT, Absätze nummeriert:\n${ps.map((p, k) => `[${k + 1}] ${p.text}`).join('\n\n')}\n
-Prüfe jeden Absatz. Widerspricht er der Änderung oder bezieht er sich auf etwas, das es nicht mehr gibt, schreibe ihn neu: gleicher Stil, etwa gleiche Länge, und die Handlung geht schlüssig weiter. Alle anderen Absätze lässt du weg.
-Antworte nur in dieser Form, für jeden geänderten Absatz:
-@@ 2
-Neuer Text für Absatz 2
-@@ ENDE
-Muss nichts geändert werden, antworte nur:
-@@ KEINE
-@@ ENDE`;
-    let e = null; for (let k = 0; k < 3 && !e; k++) { const t = await call(cfg, REV, user, Math.round(x.w * 3.2) + 400, onText, signal); e = parseEdits(/@@\s*ENDE/i.test(t) ? t : t + '\n@@ ENDE', ps.length); if (e) { const was = e.reduce((a, q) => a + ps.slice(q.from, q.to + 1).reduce((c, p) => c + words(p.text), 0), 0), now = e.reduce((a, q) => a + q.paras.reduce((c, p) => c + words(p), 0), 0); if (k < 2 && was > 80 && now < was * 0.35) e = null; } }
-    if (!e) { (job.open = job.open || []).push({ chapter: i + 1, problem: `Der Abschnitt ab „${ps[0].text.slice(0, 50)}…“ ließ sich nicht sicher anpassen.` }); e = []; }
-    e.forEach((q) => out.push({ from: q.from + x.from, to: q.to + x.from, paras: q.paras }));
-    const last = e.find((q) => q.to === ps.length - 1); before = (last && last.paras.length ? last.paras.at(-1) : ps.at(-1).text).slice(-600);
+  const ch = story.chapters[i], T = ch.paras.map((p) => p.text); const hit = new Set();
+  for (let a = 0; a < T.length;) { let b = a, w = 0; while (b < T.length && b - a < 6 && (b === a || w + words(T[b]) < 420)) w += words(T[b++]); (await localFind(cfg, job, T.slice(a, b), signal)).forEach((k) => hit.add(a + k)); a = b; }
+  const out = []; const list = [...hit].sort((a, b) => a - b);
+  for (let k = 0; k < list.length;) {
+    let e = k; while (e + 1 < list.length && list[e + 1] === list[e] + 1 && e - k < 3) e++; const from = list[k], to = list[e]; k = e + 1; const old = T.slice(from, to + 1); const before = (out.at(-1)?.to === from - 1 ? out.at(-1).paras.at(-1) : T[from - 1]) || '', after = T[to + 1] || '';
+    const size = old.reduce((n, t) => n + words(t), 0); let text = null, still = true;
+    for (let r = 0; r < 3 && still; r++) {
+      const user = `Im Buch „${story.title}“ gilt jetzt:\n${job.rules.map((x) => '- ' + x).join('\n')}\n${job.todo[i] ? `Für dieses Kapitel: ${job.todo[i]}\n` : ''}${before ? `\nDAVOR STEHT (bleibt):\n${before.slice(-500)}\n` : ''}\nDIESE STELLE PASST NICHT MEHR:\n${old.join('\n\n')}\n${after ? `\nDANACH STEHT (bleibt):\n${after.slice(0, 400)}\n` : ''}
+Schreibe nur die mittlere Stelle neu, so dass sie zu den Regeln passt. Streiche, was nicht mehr möglich ist, und lass die Figuren das Nötige auf andere Weise bemerken oder herausfinden. Behalte Personen, Ort, Erzählweise und ungefähr die Länge (${size} Wörter). Erkläre die Regel nicht im Text.${r ? ' Achtung: Dein letzter Versuch verstieß noch gegen die Regeln.' : ''}\nGib nur den neuen Text aus, Absätze durch eine Leerzeile getrennt.`;
+      const ps = toParas((await call(cfg, LREV, user, Math.round(size * 3) + 300, onText, signal)).trim()).map((p) => p.text.replace(/^\[\d+\]\s*/, '')); if (!ps.length) continue; text = ps; still = (await localFind(cfg, job, ps, signal)).size > 0;
+    }
+    if (text) out.push({ from, to, paras: text }); if (still) (job.open = job.open || []).push({ chapter: i + 1, problem: `Bitte die Stelle ab „${(text || old)[0].slice(0, 60)}…“ prüfen.` });
   }
   return out;
 }

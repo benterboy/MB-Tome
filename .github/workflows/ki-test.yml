@@ -3,10 +3,10 @@ on:
   workflow_dispatch:
   push: { paths: ['tools/ki-*', '.github/workflows/ki-test.yml'] }
 jobs:
-  schreiben:
+  probe:
     runs-on: ubuntu-latest
     timeout-minutes: 80
-    strategy: { fail-fast: false, matrix: { m: [E2B, E4B] } }
+    strategy: { fail-fast: false, matrix: { m: [E2B, E4B], a: [schreiben, aendern] } }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -22,5 +22,5 @@ jobs:
       - name: Buch schreiben und ändern
         run: |
           python3 tools/ki-server.py /tmp/m.litertlm > srv.log 2>&1 &
-          for i in $(seq 90); do grep -q bereit srv.log && break; sleep 2; done; tail -5 srv.log
-          node tools/ki-test.mjs || { tail -40 srv.log; exit 1; }
+          for i in $(seq 120); do grep -q bereit srv.log && break; sleep 2; done; tail -5 srv.log
+          node tools/ki-test.mjs ${{ matrix.a }} || { tail -40 srv.log; exit 1; }

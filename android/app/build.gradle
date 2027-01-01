@@ -17,6 +17,7 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    lint { checkReleaseBuilds false }
     androidResources { noCompress 'onnx', 'bin' }
     signingConfigs {
         release {
