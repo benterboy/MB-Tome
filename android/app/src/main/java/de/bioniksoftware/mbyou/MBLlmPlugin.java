@@ -48,6 +48,7 @@ public class MBLlmPlugin extends Plugin {
     private final ScheduledExecutorService idle = Executors.newSingleThreadScheduledExecutor();
     private ScheduledFuture<?> sleep;
     private Engine engine; private String loaded = "", how = "";
+    private final java.util.Set<String> skip = new java.util.HashSet<>(); // Rechenarten, die in dieser Sitzung versagt haben
     private volatile Conversation talk; private volatile boolean stop = false;
 
     private SharedPreferences prefs() { return getContext().getSharedPreferences("mbllm", Context.MODE_PRIVATE); }
@@ -124,7 +125,7 @@ public class MBLlmPlugin extends Plugin {
         String crashed = p.getString("trying", ""); if (!crashed.isEmpty()) p.edit().putBoolean("bad_" + crashed, true).remove("trying").commit();
         Throwable last = null;
         for (String way : new String[]{"gpu-mtp", "gpu", "cpu"}) {
-            if (p.getBoolean("bad_" + way, false) && !way.equals("cpu")) continue;
+            if ((p.getBoolean("bad_" + way, false) || skip.contains(way)) && !way.equals("cpu")) continue;
             p.edit().putString("trying", way).commit();
             try {
                 SpeculativeDecodingConfig spec = new SpeculativeDecodingConfig(way.equals("gpu-mtp") ? SpeculativeDecodingMode.ADAPTIVE : SpeculativeDecodingMode.OFF);
@@ -143,6 +144,8 @@ public class MBLlmPlugin extends Plugin {
         worker.execute(() -> {
             long t0 = System.currentTimeMillis(); final StringBuilder out = new StringBuilder(); final Throwable[] err = {null}; final long[] first = {0}; Conversation c = null;
             try {
+              while (true) { // Manche Grafikchips melden erst beim ersten Satz einen Fehler: dann mit der nächsten Rechenart neu beginnen
+                err[0] = null; first[0] = 0; out.setLength(0);
                 open(m); long t1 = System.currentTimeMillis(); if (stop) throw new Exception("Abgebrochen");
                 int max = call.getInt("maxTokens", 2000);
                 c = engine.createConversation(new ConversationConfig(Contents.Companion.of(call.getString("system", "")), Collections.emptyList(), Collections.emptyList(),
@@ -159,8 +162,10 @@ public class MBLlmPlugin extends Plugin {
                 });
                 if (!l.await(20, TimeUnit.MINUTES)) { c.cancelProcess(); throw new Exception("Die KI auf dem Handy hat zu lange gebraucht."); }
                 if (stop) throw new Exception("Abgebrochen");
+                if (err[0] != null && first[0] == 0 && !how.equals("cpu")) { skip.add(how); prefs().edit().remove("trying").commit(); talk = null; try { c.close(); } catch (Throwable ignored) {} c = null; unloadNow(); continue; }
                 if (err[0] != null) throw new Exception("KI auf dem Handy: " + err[0].getMessage());
-                JSObject r = new JSObject(); r.put("text", out.toString()); r.put("tokens", c.getTokenCount()); r.put("loadMs", t1 - t0); r.put("firstMs", first[0] - t1); r.put("ms", System.currentTimeMillis() - t1); r.put("how", how); r.put("thermal", thermal()); call.resolve(r);
+                JSObject r = new JSObject(); r.put("text", out.toString()); r.put("tokens", c.getTokenCount()); r.put("loadMs", t1 - t0); r.put("firstMs", first[0] - t1); r.put("ms", System.currentTimeMillis() - t1); r.put("how", how); r.put("thermal", thermal()); call.resolve(r); break;
+              }
             } catch (Throwable e) { call.reject(e.getMessage() == null ? "Die KI auf dem Handy ist ausgefallen." : e.getMessage()); }
             finally {
                 prefs().edit().remove("trying").apply(); talk = null; if (c != null) try { c.close(); } catch (Throwable ignored) {}
@@ -172,7 +177,7 @@ public class MBLlmPlugin extends Plugin {
     private void halt() { stop = true; Conversation c = talk; if (c != null) try { c.cancelProcess(); } catch (Throwable ignored) {} }
     @PluginMethod public void cancel(PluginCall call) { halt(); call.resolve(); }
     /** Nach einem Fehlversuch die schnelle Rechenart (Grafikchip) erneut zulassen. */
-    @PluginMethod public void retryFast(PluginCall call) { prefs().edit().remove("bad_gpu-mtp").remove("bad_gpu").apply(); worker.execute(() -> { unloadNow(); call.resolve(); }); }
+    @PluginMethod public void retryFast(PluginCall call) { prefs().edit().remove("bad_gpu-mtp").remove("bad_gpu").apply(); worker.execute(() -> { if (!skip.isEmpty() || how.equals("cpu")) { skip.clear(); unloadNow(); } call.resolve(); }); }
 
     @Override protected void handleOnDestroy() { halt(); idle.shutdownNow(); worker.execute(this::unloadNow); worker.shutdown(); }
 }

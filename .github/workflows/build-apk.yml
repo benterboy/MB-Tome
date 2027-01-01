@@ -100,5 +100,6 @@ jobs:
           (emulator -avd t -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -memory 8192 -cores 4 > emu.log 2>&1 &)
           df -h / | tail -1; ls -la /dev/kvm; timeout 90 adb wait-for-device || { echo '--- Emulator-Protokoll'; cat emu.log; emulator -list-avds; exit 1; }; timeout 400 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 3; done'
           adb install -g android/app/build/outputs/apk/debug/app-debug.apk
+          sleep 40 # Android richtet sich nach dem ersten Start noch ein
           adb logcat -c; adb shell am start -n de.bioniksoftware.mbyou/.MainActivity
           node tools/emutest.mjs || { adb logcat -d | grep -iE "AndroidRuntime|sherpa|litert|MBLlm|Capacitor|chromium|FATAL" | tail -80; exit 1; }
