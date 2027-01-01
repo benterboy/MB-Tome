@@ -127,7 +127,7 @@ public class MBLlmPlugin extends Plugin {
             if (p.getBoolean("bad_" + way, false) && !way.equals("cpu")) continue;
             p.edit().putString("trying", way).commit();
             try {
-                SpeculativeDecodingConfig spec = new SpeculativeDecodingConfig(way.equals("gpu-mtp") ? SpeculativeDecodingMode.ADAPTIVE : SpeculativeDecodingMode.OFF, null);
+                SpeculativeDecodingConfig spec = new SpeculativeDecodingConfig(way.equals("gpu-mtp") ? SpeculativeDecodingMode.ADAPTIVE : SpeculativeDecodingMode.OFF);
                 Backend b = way.equals("cpu") ? new Backend.CPU(null, null) : new Backend.GPU();
                 Engine e = new Engine(new EngineConfig(done(m).getPath(), b, null, null, 16384, null, dir, null, spec));
                 e.initialize(); engine = e; loaded = m[0]; how = way; p.edit().remove("trying").commit(); return;
@@ -148,7 +148,7 @@ public class MBLlmPlugin extends Plugin {
                 c = engine.createConversation(new ConversationConfig(Contents.Companion.of(call.getString("system", "")), Collections.emptyList(), Collections.emptyList(),
                         new SamplerConfig(64, 0.95, call.getDouble("temperature", 0.8), (int) (System.nanoTime() & 0x7fffffff)), true, null, Collections.emptyMap(), null, false, max));
                 talk = c; final CountDownLatch l = new CountDownLatch(1); final long[] sent = {0}; if (Build.VERSION.SDK_INT >= 24) prefs().edit().putString("trying", how).commit();
-                c.sendMessageStream(call.getString("user", ""), new MessageCallback() {
+                c.sendMessageAsync(call.getString("user", ""), new MessageCallback() {
                     @Override public void onMessage(Message x) {
                         String t = x.getContents().toString(); if (t.isEmpty()) return; if (first[0] == 0) { first[0] = System.currentTimeMillis(); prefs().edit().remove("trying").apply(); }
                         out.append(t); long now = System.currentTimeMillis();

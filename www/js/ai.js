@@ -3,7 +3,7 @@
 import { GENRES, STYLES } from './genres.js';
 
 export const PROVIDERS = {
-  local: { name: 'KI auf dem Handy – kostenlos, ohne Schlüssel', keyHint: '', keyUrl: '', models: ['gemma-4-E2B-it', 'gemma-4-E4B-it'] },
+  local: { name: 'KI auf dem Handy (kostenlos)', keyHint: '', keyUrl: '', models: ['gemma-4-E2B-it', 'gemma-4-E4B-it'] },
   gemini: { name: 'Google Gemini', keyHint: 'AIza…', keyUrl: 'aistudio.google.com/apikey', models: ['gemini-3.8-flash', 'gemini-3.7-flash', 'gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-3.1-pro-preview', 'gemini-2.5-pro', 'gemini-2.5-flash'] },
   anthropic: { name: 'Anthropic Claude', keyHint: 'sk-ant-…', keyUrl: 'console.anthropic.com', models: ['claude-sonnet-5-5', 'claude-opus-5-5', 'claude-haiku-5-5', 'claude-fable-5-2'] },
   openai: { name: 'OpenAI ChatGPT', keyHint: 'sk-…', keyUrl: 'platform.openai.com/api-keys', models: ['gpt-5', 'gpt-5-mini', 'gpt-4.1', 'gpt-4o'] },
