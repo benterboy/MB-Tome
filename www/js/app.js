@@ -933,11 +933,10 @@ function exportSheet(s) {
 async function localFields(f) {
   const ai = S.settings.ai; const gb = (b) => (b / 1e9).toFixed(1).replace('.', ','); const cur = KI_MODELS[ai.models.local] ? ai.models.local : (ai.models.local = Object.keys(KI_MODELS)[0]); const m = KI_MODELS[cur];
   const WHY = { 1: 'Verbindung unterbrochen, geht gleich weiter', 2: 'Wartet auf Internet', 3: 'Wartet auf WLAN' };
-  f.innerHTML = `<label class="f"><span>Modell</span><select class="inp" id="kM">${Object.entries(KI_MODELS).map(([k, x]) => `<option value="${k}" ${k === cur ? 'selected' : ''}>${x.name} (${x.size})</option>`).join('')}</select></label><div id="kX"></div>
+  f.innerHTML = `<div id="kX"></div>
     <p class="muted" style="font-size:12px;margin-bottom:0">Gemma 4 von Google, freie Lizenz. Deine Texte verlassen das Handy nicht. Sie schreibt einfacher als Gemini und das Handy wird dabei warm.</p>`;
-  $('#kM', f).onchange = (e) => { ai.models.local = e.target.value; saveSettings(); clearInterval(S.kiT); localFields(f); };
   let last = ''; const draw = async () => {
-    if (!f.isConnected) return clearInterval(S.kiT); let st; try { st = await kiStatus(cur); } catch (e) { st = { state: 'failed' }; } const x = $('#kX', f); if (!x || $('#kM', f).value !== cur) return;
+    if (!f.isConnected) return clearInterval(S.kiT); let st; try { st = await kiStatus(cur); } catch (e) { st = { state: 'failed' }; } const x = $('#kX', f); if (!x) return;
     const key = st.state + (st.why ?? ''); const pct = st.total ? Math.min(100, (st.bytes || 0) / st.total * 100) : 0;
     if (key === last && ['loading', 'paused'].includes(st.state)) { $('#kB', x).style.width = pct + '%'; $('#kP', x).textContent = `${gb(st.bytes || 0)} von ${gb(st.total)} GB`; return; } if (key === last) return; last = key;
     if (st.state === 'web') x.innerHTML = '<p class="muted">Diese KI gibt es nur in der Android-App.</p>';
@@ -949,7 +948,7 @@ async function localFields(f) {
       x.innerHTML = `<p style="margin:4px 0 8px">${st.state === 'paused' ? (WHY[st.why] || 'Download wartet') : 'Wird geladen'} … <span id="kP">${gb(st.bytes || 0)} von ${gb(st.total)} GB</span></p><div style="height:8px;background:var(--bg2);border-radius:4px;overflow:hidden"><i id="kB" style="display:block;height:100%;width:${pct}%;background:var(--gold)"></i></div><p class="muted" style="font-size:12px">Läuft auch weiter, wenn du die App verlässt.</p><button class="btn ghost small" id="kD">Abbrechen</button>`; $('#kD', x).onclick = async () => { await kiRemove(cur); last = ''; draw(); };
     } else if (st.state === 'check') x.innerHTML = '<p>Download fertig, die Datei wird noch geprüft …</p>';
     else {
-      x.innerHTML = `${st.state === 'failed' ? '<p style="color:var(--danger)">Der Download hat nicht geklappt. Bitte noch einmal versuchen.</p>' : ''}${st.ram && st.ram < m.ram ? '<p class="muted">Dein Handy hat für dieses Modell wenig Arbeitsspeicher. Nimm besser das schnelle Modell.</p>' : ''}
+      x.innerHTML = `${st.state === 'failed' ? '<p style="color:var(--danger)">Der Download hat nicht geklappt. Bitte noch einmal versuchen.</p>' : ''}${st.ram && st.ram < m.ram ? '<p class="muted">Dein Handy hat dafür wenig Arbeitsspeicher. Es kann langsam werden oder nicht starten.</p>' : ''}
         <label class="row" style="margin:4px 0 12px"><input type="checkbox" id="kC"> <span>Auch über mobile Daten laden</span></label><button class="btn gold block" id="kG">Einmalig herunterladen (${m.size})</button>`;
       $('#kG', x).onclick = async () => { try { await kiDownload(cur, $('#kC', x).checked); snd('ok'); last = ''; draw(); } catch (e) { toast(e.message, 6000); } };
     }

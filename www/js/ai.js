@@ -3,13 +3,13 @@
 import { GENRES, STYLES } from './genres.js';
 
 export const PROVIDERS = {
-  local: { name: 'KI auf dem Handy (kostenlos)', keyHint: '', keyUrl: '', models: ['gemma-4-E2B-it', 'gemma-4-E4B-it'] },
+  local: { name: 'KI auf dem Handy (kostenlos)', keyHint: '', keyUrl: '', models: ['gemma-4-E4B-it'] },
   gemini: { name: 'Google Gemini', keyHint: 'AIza…', keyUrl: 'aistudio.google.com/apikey', models: ['gemini-3.8-flash', 'gemini-3.7-flash', 'gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-3.1-pro-preview', 'gemini-2.5-pro', 'gemini-2.5-flash'] },
   anthropic: { name: 'Anthropic Claude', keyHint: 'sk-ant-…', keyUrl: 'console.anthropic.com', models: ['claude-sonnet-5-5', 'claude-opus-5-5', 'claude-haiku-5-5', 'claude-fable-5-2'] },
   openai: { name: 'OpenAI ChatGPT', keyHint: 'sk-…', keyUrl: 'platform.openai.com/api-keys', models: ['gpt-5', 'gpt-5-mini', 'gpt-4.1', 'gpt-4o'] },
   custom: { name: 'Eigener Server (OpenAI-kompatibel, z. B. LM Studio, Ollama)', keyHint: 'optional', keyUrl: '', models: [] },
 };
-export const AI_DEFAULTS = { provider: 'off', keys: {}, models: { local: 'gemma-4-E2B-it', gemini: 'gemini-3.8-flash', anthropic: 'claude-sonnet-5-5', openai: 'gpt-5-mini', custom: '' }, baseUrl: 'http://192.168.0.10:1234/v1' };
+export const AI_DEFAULTS = { provider: 'off', keys: {}, models: { local: 'gemma-4-E4B-it', gemini: 'gemini-3.8-flash', anthropic: 'claude-sonnet-5-5', openai: 'gpt-5-mini', custom: '' }, baseUrl: 'http://192.168.0.10:1234/v1' };
 export function normalizeAI(c = {}) { // ältere Einstellungen übernehmen
   const n = { ...AI_DEFAULTS, ...c, keys: { ...(c.keys || {}) }, models: { ...AI_DEFAULTS.models, ...(c.models || {}) } };
   if (c.key && !c.keys) n.keys[c.provider === 'openai' ? (/openai\.com/.test(c.baseUrl || '') ? 'openai' : 'custom') : 'anthropic'] = c.key;
@@ -289,7 +289,7 @@ Ist in diesem Kapitel nichts zu ändern, antworte nur:
 // Kleines Modell: erst Absatz für Absatz prüfen (ja/nein), dann nur die betroffenen Stellen neu schreiben und das Ergebnis noch einmal prüfen
 const LREV = 'Du bist eine genaue deutsche Lektorin und Kinderbuch- und Romanautorin. Du schreibst klares, fehlerfreies, natürliches Deutsch mit einfachen Sätzen und gebräuchlichen Wörtern.';
 async function localFind(cfg, job, paras, signal) {
-  const user = `NEUE REGELN FÜR DAS BUCH:\n${job.rules.map((r) => '- ' + r).join('\n')}\n\nABSÄTZE:\n${paras.map((t, k) => `[${k + 1}] ${t}`).join('\n\n')}\n\nPrüfe jeden Absatz einzeln: Verstößt er gegen eine der neuen Regeln, oder reagiert darin jemand auf etwas, das nach den Regeln gar nicht geschehen kann?\nAntworte für jeden Absatz mit genau einer Zeile, sonst nichts:\n1: ja oder nein, mit höchstens sechs Wörtern Grund`;
+  const user = `NEUE REGELN FÜR DAS BUCH:\n${job.rules.map((r) => '- ' + r).join('\n')}\n\nABSÄTZE:\n${paras.map((t, k) => `[${k + 1}] ${t}`).join('\n\n')}\n\nPrüfe jeden Absatz einzeln: Verstößt er gegen eine der neuen Regeln, oder bezieht er sich auf etwas, das nach den Regeln gar nicht geschehen sein kann (jemand antwortet darauf, denkt daran zurück, befolgt es oder weiß es daher)?\nAntworte für jeden Absatz mit genau einer Zeile, sonst nichts:\n1: ja oder nein, mit höchstens sechs Wörtern Grund`;
   const t = await call({ ...cfg, temp: 0.1 }, LREV, user, 60 + paras.length * 30, null, signal); const hit = new Set();
   t.split('\n').forEach((l) => { const m = l.match(/^\W*(\d+)\W+\s*(ja|nein)\b/i); if (m && /ja/i.test(m[2]) && +m[1] >= 1 && +m[1] <= paras.length) hit.add(+m[1] - 1); }); return hit;
 }
@@ -302,8 +302,8 @@ async function localRevise(cfg, story, job, i, signal, onText) {
     const size = old.reduce((n, t) => n + words(t), 0); let text = null, still = true;
     for (let r = 0; r < 3 && still; r++) {
       const user = `Im Buch „${story.title}“ gilt jetzt:\n${job.rules.map((x) => '- ' + x).join('\n')}\n${job.todo[i] ? `Für dieses Kapitel: ${job.todo[i]}\n` : ''}${before ? `\nDAVOR STEHT (bleibt):\n${before.slice(-500)}\n` : ''}\nDIESE STELLE PASST NICHT MEHR:\n${old.join('\n\n')}\n${after ? `\nDANACH STEHT (bleibt):\n${after.slice(0, 400)}\n` : ''}
-Schreibe nur die mittlere Stelle neu, so dass sie zu den Regeln passt. Streiche, was nicht mehr möglich ist, und lass die Figuren das Nötige auf andere Weise bemerken oder herausfinden. Behalte Personen, Ort, Erzählweise und ungefähr die Länge (${size} Wörter). Erkläre die Regel nicht im Text.${r ? ' Achtung: Dein letzter Versuch verstieß noch gegen die Regeln.' : ''}\nGib nur den neuen Text aus, Absätze durch eine Leerzeile getrennt.`;
-      const ps = toParas((await call(cfg, LREV, user, Math.round(size * 3) + 300, onText, signal)).trim()).map((p) => p.text.replace(/^\[\d+\]\s*/, '')); if (!ps.length) continue; text = ps; still = (await localFind(cfg, job, ps, signal)).size > 0;
+Schreibe nur die mittlere Stelle neu, so dass sie zu den Regeln passt. Streiche, was nicht mehr möglich ist, und lass die Figuren das Nötige auf andere Weise bemerken oder herausfinden. Alles andere, was in der Stelle geschieht (Handlungen, Funde, Entscheidungen, Gefühle), bleibt erhalten und wird wieder erzählt. Behalte Personen, Ort, Zeitform und Erzählweise. Länge: etwa ${size} Wörter. Erkläre die Regel nicht im Text.${r ? ' Achtung: Dein letzter Versuch verstieß noch gegen die Regeln.' : ''}\nGib nur den neuen Text aus, Absätze durch eine Leerzeile getrennt.`;
+      const ps = toParas((await call(cfg, LREV, user, Math.round(size * 3) + 300, onText, signal)).trim()).map((p) => p.text.replace(/^\[\d+\]\s*/, '')); if (!ps.length) continue; if (r < 2 && size > 25 && ps.reduce((n, t) => n + words(t), 0) < size * 0.55) { text = text || ps; continue; } text = ps; still = (await localFind(cfg, job, ps, signal)).size > 0;
     }
     if (text) out.push({ from, to, paras: text }); if (still) (job.open = job.open || []).push({ chapter: i + 1, problem: `Bitte die Stelle ab „${(text || old)[0].slice(0, 60)}…“ prüfen.` });
   }

@@ -2,7 +2,7 @@
 import { setLocalAI } from './ai.js';
 const Cap = window.Capacitor; let P = window.__MB_LLM || null;
 try { if (!P && Cap?.isNativePlatform?.()) P = Cap.registerPlugin ? Cap.registerPlugin('MBLlm') : Cap.Plugins?.MBLlm; } catch (e) { console.warn('MBLlm', e); }
-export const KI_MODELS = { 'gemma-4-E2B-it': { name: 'Schnell', size: '2,5 GB', ram: 5.5e9 }, 'gemma-4-E4B-it': { name: 'Besseres Deutsch, langsamer', size: '3,5 GB', ram: 7.3e9 } };
+export const KI_MODELS = { 'gemma-4-E4B-it': { name: 'Gemma 4', size: '3,5 GB', ram: 7.3e9 } };
 export const kiAvailable = () => !!P;
 export const kiStatus = async (model) => (P ? P.status({ model }) : { state: 'web' });
 export const kiDownload = (model, mobile) => P.download({ model, mobile });
