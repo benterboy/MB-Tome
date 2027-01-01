@@ -1,643 +1,195 @@
-Brise
-Gras
-Gräser
-Gift
-Rat
-Tag
-Hut
-Rock
-Wand
-Wind
-Hand
-Arm
-Arme
-Ball
-Bad
-Not
-Kind
-Art
-Stern
-Tier
-Tiere
-Rose
-Rosen
-Nase
-Vase
-Hose
-Dose
-Pose
-Rate
-Made
-Pate
-Name
-Namen
-Dame
-Tage
-Lage
-Sage
-Wage
-Lager
-Tiger
-Hase
-Hasen
-Base
-Phase
-Blase
-Gase
-Mine
-Linie
-Linde
-Wolle
-Rolle
-Welle
-Stelle
-Halle
-Falle
-Kelle
-Quelle
-Nebel
-Nadel
-Gabel
-Kabel
-Fabel
-Engel
-Angel
-Mantel
-Hotel
-Wolf
-Wald
-Feld
-Gold
-Geld
-Sand
-Land
-Strand
-Brand
-Band
-Bande
-Hang
-Gang
-Fang
-Fest
-Test
-Rest
-Nest
-West
-Ost
-Post
-Pest
-Gast
-Last
-Mast
-Ast
-Rast
-Hast
-Brust
-Lust
-Frost
-Trost
-Most
-Kost
-List
-Mist
-Frist
-Zwist
-Kamin
-Ruine
-Maschine
-Lawine
-Gardine
-Kabine
-Mandarine
-Rosine
-Marine
-Vitrine
-Sirene
-Szene
-Hyäne
-Fontäne
-Arena
-Veranda
-Kamera
-Kino
-Kiosk
-Kaffee
-Tee
-See
-Fee
-Schnee
-Klee
-Idee
-Armee
-Allee
-Museum
-Theater
-Poet
-Duell
-Pferd
-Herd
-Erde
-Stier
-Bier
-Vier
-Papier
-Klavier
-Revier
-Spiel
-Ziel
-Stiel
-Kiel
-Dieb
-Lied
-Glied
-Frieden
-Liebe
-Diebe
-Siebe
-Riese
-Wiese
-Krise
-Prise
-Briefe
-Tiefe
-Miene
-Biene
-Schiene
-Ruder
-Bruder
-Feder
-Leder
-Räder
-Bäder
-Lieder
-Mieder
-Kleid
-Leid
-Eid
-Eis
-Reis
-Kreis
-Greis
-Preis
-Beweis
-Fleiß
-Schweiß
-Maus
-Haus
-Laus
-Strauß
-Bein
-Stein
-Wein
-Schwein
-Schein
-Pein
-fein
-klein
-rein
-mein
-allein
-Leiter
-Reiter
-Eimer
-Eule
-Beule
-Keule
-Säule
-Häuser
-Mäuse
-Träume
-Bäume
-Räume
-Zäune
-Feuer
-Ufer
-Kutscher
-Abenteuer
-Ungeheuer
-Gemäuer
-teuer
-Steuer
-Nachbar
-wunderbar
-sonderbar
-Barke
-Kerze
-Herz
-Schmerz
-Scherz
-Salz
-Holz
-Pilz
-Filz
-Blitz
-Witz
-Sitz
-Katze
-Tatze
-Mütze
-Pfütze
-Münze
-Kranz
-Glanz
-Schwanz
-Tanz
-Chance
-Balkon
-Garage
-Orange
-Restaurant
-Ingenieur
-Regisseur
-Jalousie
-Parfüm
-Kostüm
-Pyramide
-Zylinder
-Zypresse
-Hymne
-Hyazinthe
-Gymnasium
-System
-Vampir
-Vulkan
-Villa
-Vanille
-Violine
-Ventil
-Veilchen
-Vogel
-Vater
-Volk
-Vorhang
-Nerven
-nervös
-brav
-Gravur
-Kurve
-Larve
-Sklave
-Universum
-Advent
-Silvester
-Jacke
-Jade
-Jaguar
-Jasmin
-Journal
-Jongleur
-Jeans
-Jongleure
-Page
-Passage
-Etage
-Blamage
-Courage
-Bagage
-Genie
-genial
-Gelee
-Regie
-Magie
-Energie
-Familie
-Ferien
-Serie
-Lilie
-Petersilie
-Spinne
-Specht
-Sprung
-Stall
-Stange
-Stab
-Star
-Start
-Stadt
-Staub
-Stock
-Storm
-Sturm
-still
-stark
-steil
-stumm
-Spur
-Speer
-Sport
-Spuk
-spät
-Chemie
-China
-Chirurg
-Chaos
-Charakter
-Chrom
-Echse
-Fuchs
-Fuchsie
-Dachs
-Wachs
-Lachs
-Ochse
-Achsel
-Büchse
-sechs
-wachsen
-Weg
-weg
-hinweg
-Gebirge
-Berg
-Zwerg
-Burg
-König
-Honig
-Essig
-Käfig
-ewig
-ruhig
-Könige
-Nation
-Station
-Position
-Lektion
-Revolution
-Portion
-Aktion
-Information
-Garten
-Karten
-warten
-Wort
-Wörter
-Ort
-Tor
-Chor
-Rohr
-Ohr
-Moor
-Boot
-Moos
-Zoo
-Los
-Floß
-Schloss
-Ross
-Fluss
-Nuss
-Kuss
-Fuß
-Gruß
-Ruß
-süß
-Spaß
-Maß
-Gas
-Glas
-Vers
-Ferse
-Hals
-Puls
-Gans
-Zins
-Angst
-Herbst
-Obst
-Papst
-Dunst
-Kunst
-Gunst
-Gespenst
-Dienst
-ernst
-fast
-selbst
-sonst
-rasch
-Fisch
-Tisch
-Busch
-Wunsch
-Mensch
-Mönch
-Milch
-Dolch
-Kelch
-Storch
-Kirche
-Lerche
-Märchen
-Mädchen
-Kätzchen
-Häuschen
-bisschen
-Röschen
-Ich
-Licht
-Nacht
-Macht
-Pacht
-Yacht
-Jagd
-Magd
-Hexe
-Axt
-Text
-Nixe
-Taxi
-Lüge
-Flügel
-Hügel
-Bügel
-Ziege
-Wiege
-Fliege
-Siege
-Wange
-Zange
-Schlange
-Lunge
-Zunge
-Junge
-jung
-lang
-Fink
-flink
-Funke
-Anker
-Enkel
-dunkel
-winken
-trinken
-Pfad
-Pfau
-Pfanne
-Pfeil
-Pfote
-Topf
-Kopf
-Zopf
-Apfel
-Gipfel
-Zipfel
-Kampf
-Dampf
-Sumpf
-Strumpf
-Quark
-Qual
-Qualle
-quer
-bequem
-Aquarium
-die
-the
-so
-war
-was
-will
-hat
-man
-her
-hier
-der
-den
-dem
-des
-mit
-am
-an
-in
-im
-is
-bald
-rot
-tot
-gut
-Hell
-hell
-Fell
-Gebell
-Blut
-Flut
-Glut
-Mut
-Wut
-Huhn
-Kuh
-Schuh
-Uhr
-Ruhm
-Stuhl
-kühl
-Gefühl
-Mühle
-Höhle
-Kohle
-Sohle
-Dohle
-Bohne
-Krone
-Kanone
-Zitrone
-Melone
-Ikone
-Person
-Baron
-Patron
-Kokon
-Ballon
-Salon
-Bronze
-Gong
-Ding
-Ring
-Frühling
-Lehrling
-Häuptling
-Rind
-blind
-geschwind
-Hund
-Mund
-Pfund
-Grund
-rund
-bunt
-Wunder
-Hunger
-Finger
-Sänger
-Lehrer
-Bauer
-Mauer
-Trauer
-Schauer
-Lauer
-sauer
-genau
-blau
-grau
-schlau
-Tau
-Frau
-lau
-lag
-log
-bog
-zog
-flog
-trug
-schlug
-klug
-Zug
-Flug
-Pflug
-Krug
-Betrug
-genug
-Nils
-Lukas
-Emma
-Lena
-Jan
-Jonas
-Florian
-Bibi
-Klara
-Julian
-Johann
-Jakob
-Jürgen
-Jörg
-Georg
-Charlotte
-Christine
-Michael
-Gabriel
-David
-Benjamin
-Leon
-Noah
-Mia
-Hannah
-Sophie
-Marie
-Alina
-Lina
-Max
-Felix
-Paul
-Tim
-Tom
-Ben
-Finn
-Harz
-Rhein
-Donau
-Berlin
-Hamburg
-Leipzig
-Chemnitz
-Gersdorf
+Achsel	Acksel	Aksel	Ack-sel
+Chirurg	Schirurg	Chiruhrg	Kirurg
+Courage	Kurahsche	Kurasche
+Fee	Feh	Fehe
+Gravur	Grawuhr	Grawur
+Hyazinthe	Hüazinte	Hüa-zinte
+Hyäne	Hüäne	Hü-äne	Hühähne
+Jade	Jahde
+Jalousie	Schalusie	Jalusi	Schaluhsie
+Jongleur	Schonglör	Jonglör	Schonglöhr
+Kelch	Kellch	Kelsch
+Dolch	Dollch
+Lust	Lusst	Lußt
+Magd	Mahgd	Mahkt	Maagd
+Nixe	Nickse	Nikse	Nixxe
+Obst	Ohbst	Oobst	Ohpst
+Papst	Pahpst	Paabst
+Poet	Po-eet	Poeht	Poheht	Poeet
+Vase	Wase	Wahse
+Violine	Wioline	Wiolihne
+Veranda	Weranda
+Vanille	Wanille	Wanilje
+Vulkan	Wulkan	Wulkahn
+Zoo	Zoh	Tsoh	Zoo-h
+zog	zohg	zoog	zohk
+Essig	Essich	Essick
+Häuschen	Häus-chen	Häusschen	Häus'chen
+Röschen	Rös-chen	Röhs-chen	Röss-chen
+bog	bohg	boog	bohk
+Fontäne	Fontähne	Fonntäne
+Fuchsie	Fucksie	Fuksie	Fuck-sie
+Most	Mosst	Moßt
+Ost	Osst	Oßt
+Villa	Willa	Willah
+Ruine	Ruihne	Ru-ine	Ruiene
+Sirene	Sireene	Sirehne
+Mönch	Mönnch
+Mine	Miene	Mihne
+Qual	Quahl	Kwahl
+Garage	Garahsche	Garasche
+Donau	Dohnau	Doonau
+Jaguar	Jahguar	Jaguahr
+Jacke	Jakke	Jackke
+bequem	bequehm	bekwehm
+Ventil	Wentil	Wentiel
+Lawine	Lawiene	Lawihne
+Tor	Tohr	Toor
+Speer	Spehr	Schpeer
+Theater	Teater	Tea-ter
+Parfüm	Parfühm
+Pfau	Pfauh	Pffau
+Brise	Briese
+Gras	Grahs	Graas
+Emma	Ema	Emmah
+Eimer	Aimer
+Spinne	Spinnne	Schpinne
+Dame	Dahme
+Rose	Rohse	Roose
+Hexe	Heckse	Hekse
+Echse	Eckse	Ekse
+Staub	Schtaub	Staup
+Start	Schtart
+Base	Bahse
+Pest	Pesst
+Qualle	Kwalle
+Quelle	Kwelle
+Lilie	Liljeh	Lielie	Lilje
+Mia	Mi-a	Miah	Mija
+Julian	Juhlian	Julijan
+Keule	Käule
+Chaos	Ka-os	Kahos
+Balkon	Balkong	Balkohn
+Kiosk	Kiosck	Ki-osk
+Regisseur	Reschissör	Regissör
+Ingenieur	Inschenjör	Ingeniör
+Genie	Schenie	Jenie
+Giraffe	Girafe
+Orange	Orangsche	Oransche
+Gelee	Schelee	Jeleh
+Krug	Kruhg	Kruhk
+Sitz	Sittz
+Zwist	Zwisst
+Dunst	Dunnst
+Vampir	Wampir	Vampier	Wampier
+Zypresse	Züpresse	Zü-presse
+Kokon	Kokong	Kokonn
+Alibi	Aliebi
+Vene	Wene	Wehne
+Klavier	Klawier
+Revier	Rewier
+nervös	nerwös
+Lava	Lawa
+Olive	Oliwe
+Silvester	Silwester
+November	Nowember
+Universum	Uniwersum
+privat	priwat
+Service	Sörwis
+Jeans	Dschiens
+Team	Tiem
+Baby	Behbi	Beebi
+Computer	Kompjuter
+Clown	Klaun
+Cousin	Kusäng	Kuseng
+Cousine	Kusine	Kusiene
+Portemonnaie	Portmonee
+Etage	Etahsche	Etasche
+Toilette	Toalette
+Chef	Scheff
+Champignon	Schampinjong	Schampinjon
+Chauffeur	Schofför
+Ballett	Balett
+Bronze	Bronngse	Bronse
+Detektiv	Detektief
+Archiv	Archief
+Motiv	Motief
+Xylophon	Ksülofon	Xülofon
+Gymnasium	Gümnasium
+Pyjama	Püdschama
+Hymne	Hümne
+Zylinder	Zülinder
+Mystik	Müstik
+mysteriös	müsteriös
+Python	Püton
+Typ	Tüp
+Labyrinth	Labürint
+Olympia	Olümpia
+Ägypten	Ägüpten
+Rhythmus	Rütmus
+wechseln	weckseln
+Wechsel	Wecksel
+Büchse	Bückse
+Ochse	Ockse
+wachsen	wacksen
+Eidechse	Eidekse	Eideckse
+Weihnachten	Weinachten
+Donnerstag	Donners-tag
+Haustür	Haus-tür
+Hausschuhe	Haus-schuhe
+Glasscherbe	Glas-scherbe
+Dachboden	Dach-boden
+Mädchen	Mähtchen
+Bäckerei	Beckerei
+beinhalten	be-inhalten
+Blumentopferde	Blumentopf-erde
+Urinstinkt	Ur-instinkt
+beobachten	be-obachten
+geirrt	ge-irrt
+beeilen	be-eilen
+Museum	Muse-um	Musehum
+Jubiläum	Jubilä-um
+Aquarium	Akwarium
+Papagei	Papagai
+Kakadu	Kackadu
+Krokodil	Krokodiel
+Ruin	Ruien
+Turbine	Turbiene
+Maschine	Maschiene
+Gardine	Gardiene
+Kabine	Kabiene
+Apfelsine	Apfelsiene
+Mandarine	Mandariene
+Rosine	Rosiene
+Vitrine	Witriene	Vitriene
+Pinguin	Pinguien	Pingu-in
+Gorilla	Gorrilla
+Tiger	Tieger
+Igel	Iegel	Ihgel
+Bibel	Biebel
+Krise	Kriese
+Prise	Priese
+Kilo	Kielo
+Kino	Kieno
+Nil	Niel
+Stil	Stiel
+#schritte Gras
+#schritte Brise
+#schritte Wald
+#schritte Nacht
+#schritte Wiese
+#schritte Zug
+#schritte Fluss
+#schritte Licht
+#schritte Garten
+#schritte Mutter
+#schritte Pferd
+#schritte Mond
+#schritte Baum
+#schritte Blatt
+#schritte Haus
+#schritte Feld
+#schritte Kleid
+#schritte Regen
+#schritte Himmel
+#schritte Straße
