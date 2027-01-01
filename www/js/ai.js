@@ -38,11 +38,22 @@ export async function listModels(cfg) {
 }
 async function errText(r) { let t = ''; try { const j = await r.json(); t = j.error?.message || JSON.stringify(j).slice(0, 200); } catch (e) { t = r.statusText; } const hint = r.status === 401 || r.status === 403 ? ' – API-Schlüssel prüfen.' : r.status === 404 ? ' – Modell nicht gefunden, bitte anderes Modell wählen.' : r.status === 429 ? ' – Kontingent/Limit erreicht, kurz warten.' : ''; return `KI-Fehler ${r.status}: ${t}${hint}`; }
 
+// Kontingent-Meldungen von Google auswerten: Tagesgrenze (Warten zwecklos) oder Minutengrenze (mit genannter Wartezeit)
+const spent = new Map(); // Modell → Zeitpunkt, ab dem es wieder versucht wird
+/** Nächste Freigabe des Tageskontingents: Mitternacht in Kalifornien, als Uhrzeit hier. */
+export function resetTime(now = new Date()) { const h = (d) => +new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', hour: 'numeric', hourCycle: 'h23' }).format(d); const d = new Date(now); d.setMinutes(0, 0, 0); for (let k = 0; k < 26; k++) { d.setHours(d.getHours() + 1); if (h(d) === 0) break; } return d; }
+async function httpError(res, cfg, model) {
+  if (res.status !== 429 || cfg.provider !== 'gemini') return new Error(await errText(res));
+  let det = [], msg = ''; try { const j = await res.json(); const e = (Array.isArray(j) ? j[0] : j).error || {}; det = e.details || []; msg = e.message || ''; } catch (e) {}
+  const v = det.flatMap((d) => d.violations || []); const day = v.some((x) => /PerDay/i.test(x.quotaId || '') || String(x.quotaValue) === '0') || /limit: 0\b|PerDay/i.test(msg); const sec = parseFloat(det.find((d) => d.retryDelay)?.retryDelay || (msg.match(/retry in ([\d.]+)s/i) || [])[1] || 0);
+  const e = new Error(day ? `Das kostenlose Tageskontingent für ${model} ist aufgebraucht.` : 'Google lässt gerade nur wenige Anfragen pro Minute zu.'); e.perDay = day; e.wait = Math.min(90, Math.ceil(sec)); e.quota = true; if (day) spent.set(model, Date.now() + 3600e3); return e;
+}
+
 /* ---------- Transport mit Streaming ---------- */
 async function callOnce(cfg, system, user, maxTokens, onText, signal, json) {
   const key = keyOf(cfg); const model = modelOf(cfg); const P = cfg.provider;
   if (!P || P === 'off') throw new Error('Kein KI-Anbieter gewählt (Einstellungen › KI-Autor).');
-  if (P === 'local') { if (!localRun) throw new Error('Die KI auf dem Handy gibt es nur in der Android-App.'); const out = await localRun({ model, system, user, maxTokens, temperature: json ? 0.4 : 0.85, json, onText, signal }); if (!out.trim()) throw new Error('Die KI auf dem Handy hat keinen Text geliefert.'); return out; }
+  if (P === 'local') { if (!localRun) throw new Error('Die KI auf dem Handy gibt es nur in der Android-App.'); const out = await localRun({ model, system, user, maxTokens, temperature: json ? 0.4 : 0.85, json, onText, signal, note: cfg._onStatus }); if (!out.trim()) throw new Error('Die KI auf dem Handy hat keinen Text geliefert.'); return out; }
   if (P !== 'custom' && !key) throw new Error(`Bitte API-Schlüssel für ${PROVIDERS[P].name} eintragen (Einstellungen › KI-Autor).`);
   let url, headers, body, pick;
   if (P === 'gemini') {
@@ -64,7 +75,7 @@ async function callOnce(cfg, system, user, maxTokens, onText, signal, json) {
   let res;
   try { res = await fetch(url, { method: 'POST', signal, headers, body: JSON.stringify(body) }); }
   catch (e) { if (signal?.aborted) throw e; throw transient(new Error('Keine Verbindung zum KI-Dienst. Internet prüfen' + (P === 'custom' ? ' und Server-Adresse.' : '.'))); }
-  if (!res.ok) { const err = new Error(await errText(res)); if ([408, 409, 425, 429, 500, 502, 503, 504, 529].includes(res.status)) transient(err); throw err; }
+  if (!res.ok) { const err = await httpError(res, cfg, model); if ([408, 409, 425, 429, 500, 502, 503, 504, 529].includes(res.status)) transient(err); throw err; }
   const reader = res.body.getReader(); const dec = new TextDecoder(); let buf = '', out = '';
   const handle = (ln) => { if (!ln.startsWith('data:')) return; const d = ln.slice(5).trim(); if (!d || d === '[DONE]') return; let j; try { j = JSON.parse(d); } catch (e) { return; } const t = pick(j); if (t) { out += t; onText && onText(out); } };
   try { for (;;) { const { value, done } = await reader.read(); if (done) break; buf += dec.decode(value, { stream: true }); const lines = buf.split('\n'); buf = lines.pop(); lines.forEach(handle); } }
@@ -79,15 +90,17 @@ const WAITS = [5, 10, 20, 30, 45, 60, 90];
 const sleep = (sec, signal, tick) => new Promise((res, rej) => { let left = sec; tick && tick(left); const iv = setInterval(() => { if (signal?.aborted) { clearInterval(iv); rej(new DOMException('Abgebrochen', 'AbortError')); return; } left--; tick && tick(left); if (left <= 0) { clearInterval(iv); res(); } }, 1000); });
 // Robuster Aufruf: automatische Wiederholung bei Überlastung/Netzproblemen, optional Ausweichmodell
 async function call(cfg, system, user, maxTokens, onText, signal, json = false) {
-  const first = modelOf(cfg); const models = [first, ...(cfg.autoFallback === false ? [] : (FALLBACK[cfg.provider] || []).filter((m) => m !== first))];
+  const first = modelOf(cfg); const all = [first, ...(cfg.autoFallback === false ? [] : (FALLBACK[cfg.provider] || []).filter((m) => m !== first))]; const free = all.filter((m) => !(spent.get(m) > Date.now())); const models = free.length ? free : [first];
+  const over = () => Object.assign(new Error(`Dein kostenloses Tageskontingent bei Google Gemini ist aufgebraucht. Google gibt es gegen ${resetTime().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })} Uhr wieder frei.`), { quota: true });
   let mi = 0, tries = 0, lastErr;
   for (let attempt = 0; attempt < 12; attempt++) {
     const c = { ...cfg, models: { ...cfg.models, [cfg.provider]: models[mi] } };
     try { const out = await callOnce(c, system, user, maxTokens, onText, signal, json); if (mi > 0) cfg._onStatus && cfg._onStatus(`Weiter mit Ausweichmodell ${models[mi]}`); return out; }
     catch (e) {
       if (signal?.aborted || !e.transient || cfg.once) throw e; lastErr = e; tries++;
+      if (e.perDay) { if (mi >= models.length - 1) throw over(); mi++; tries = 0; cfg._onStatus && cfg._onStatus(`Tageskontingent von ${models[mi - 1]} aufgebraucht – weiter mit ${models[mi]} …`); continue; }
       if (tries >= 3 && mi < models.length - 1) { mi++; tries = 0; cfg._onStatus && cfg._onStatus(`${models[mi - 1]} ist ausgelastet – wechsle zu ${models[mi]} …`); continue; }
-      const w = WAITS[Math.min(tries - 1, WAITS.length - 1)];
+      const w = e.wait ? e.wait + 1 : WAITS[Math.min(tries - 1, WAITS.length - 1)];
       await sleep(w, signal, (left) => cfg._onStatus && cfg._onStatus(`${e.message.replace(/^KI-Fehler \d+: /, '').slice(0, 90)} – neuer Versuch in ${left} s (Versuch ${attempt + 2})`));
     }
   }
@@ -309,3 +322,4 @@ export function applyEdits(ch, edits) {
   if (!ch.paras.length) ch.paras.push({ text: '…', sfx: [], img: null });
   if (n) ch.regie = null; return n;
 }
+export async function aiTry(cfg, signal, onText) { return (await call(cfg, 'Du schreibst lebendige, fehlerfreie deutsche Prosa.', 'Schreibe den Anfang eines Märchens in vier Sätzen. Nur den Text.', 300, onText, signal)).trim(); }

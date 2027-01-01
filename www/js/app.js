@@ -3,17 +3,18 @@ import * as AU from './audio.js';
 import { free, TEXTURES, FRAMES, PALETTES, texture, textureURL, illustration, cover, backCover, drawScene, canvas } from './art.js';
 import { GENRES, STYLES, LENGTHS } from './genres.js';
 import { generateStory, continueStory, makeSummary, makeBlurb, makeVita } from './engine.js';
-import { AI_DEFAULTS, PROVIDERS, normalizeAI, listModels, AI_LENGTHS, aiPlan, aiChapter, aiPlanContinuation, aiExtras, aiRegie, aiTest, aiRevisePlan, aiReviseChapter, aiReviseCheck, applyEdits } from './ai.js';
+import { AI_DEFAULTS, PROVIDERS, normalizeAI, listModels, AI_LENGTHS, aiPlan, aiChapter, aiPlanContinuation, aiExtras, aiRegie, aiTest, aiRevisePlan, aiReviseChapter, aiReviseCheck, applyEdits, aiTry } from './ai.js';
 import { createFlipBook } from './flip.js';
 import { buildEpub } from './epub.js';
 import { buildPlayer, parseImport } from './player.js';
 import * as TTS from './tts.js';
 import * as SP from './sprecher.js';
+import { KI_MODELS, kiAvailable, kiStatus, kiDownload, kiRemove, kiRetryFast, kiLast } from './ki.js';
 import { initDictation, canDictate } from './diktat.js';
 import { listQuotes, editChapter, wordRx, countWord, replaceWord, pronounce, clean } from './regie.js';
 import { exportPDF, saveFile, renderBook, layoutBook, drawPage, fileName, b64FromBytes } from './book.js';
 
-const VERSION = '1.6.0';
+const VERSION = '1.7.0';
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -356,7 +357,7 @@ function setPos(id, p) { const all = load('mbyou.pos', {}); if (p) all[id] = p; 
 const readFlag = (id) => { try { id ? localStorage.setItem('mbyou.reading', JSON.stringify({ id, t: Date.now() })) : localStorage.removeItem('mbyou.reading'); } catch (e) {} };
 function resumeReading() { const s = story(), p = getPos(s.id); if (!p || !s.chapters[p.ci]?.paras[p.pi]) return startReading(0, 0); return startReading(p.ci, p.pi, p.a || 0); }
 async function regieFor(s, c, manual) { // Regie per KI für ein Kapitel (einmalig, wird im Buch gespeichert)
-  const ch = s.chapters[c]; if (!ch || ch.regie || !S.settings.sp.autoRegie || S.settings.ai.provider === 'off' || !S.settings.sp.roles) return; const q = listQuotes(ch); if (!q.length || navigator.onLine === false) return; const ac = new AbortController(); const h = setTimeout(() => ac.abort(), manual ? 20000 : 90000);
+  const ch = s.chapters[c]; if (!ch || ch.regie || !S.settings.sp.autoRegie || ['off', 'local'].includes(S.settings.ai.provider) || !S.settings.sp.roles) return; const q = listQuotes(ch); if (!q.length || navigator.onLine === false) return; const ac = new AbortController(); const h = setTimeout(() => ac.abort(), manual ? 20000 : 90000);
   try { const list = []; for (let k = 0; k < q.length; k += 80) list.push(...await aiRegie({ ...S.settings.ai, once: true }, s, c, q.slice(k, k + 80), [...SP.buildCast(s, S.settings.sp.narrator).keys()], Object.keys(SP.MOODS), ac.signal)); if (!ch.regie) { ch.regie = { n: ch.paras.length, list }; saveStories(); } } catch (e) { console.warn('Regie', e.message); } finally { clearTimeout(h); }
 }
 function performBook(s, token, ci, pi, from) {
@@ -462,26 +463,36 @@ async function writeMissing(s, ui, signal) {
   ui.bar(1);
 }
 async function aiRun(s, fn, keep = false, stopMsg = '') {
-  const ac = new AbortController(); const ui = progressUI('Der KI-Autor plant …'); ui.onCancel(() => ac.abort()); TTS.keepAwake(true); snd('magic');
+  if (S.settings.ai.provider === 'local' && !(await kiReady())) return false;
+  const ac = new AbortController(); SP.session(true, 'Der KI-Autor schreibt'); const ui = progressUI('Der KI-Autor plant …'); ui.onCancel(() => ac.abort()); TTS.keepAwake(true); snd('magic');
   try { await fn(ui, ac.signal); snd('done'); return true; }
   catch (e) {
-    console.error(e); ui.close(); TTS.keepAwake(false); snd('error');
+    console.error(e); ui.close(); TTS.keepAwake(false); SP.session(false); snd('error');
     if (ac.signal.aborted) { toast(stopMsg || 'Abgebrochen – bereits geschriebene Kapitel sind gespeichert. Weiter über ⋯ › „Fehlende Kapitel schreiben“.', 6000); return false; }
     const missing = keep ? 0 : s.plan ? s.plan.chapters.length - s.chapters.length : 0;
     const again = await askRetry(e.message || 'Fehler beim Schreiben', missing, s.plan?.chapters.length || 0);
     if (again) return aiRun(s, missing && s.plan ? (ui2, sig) => writeMissing(s, ui2, sig) : fn, keep, stopMsg);
     return false;
   }
-  finally { TTS.keepAwake(false); ui.close(); }
+  finally { TTS.keepAwake(false); SP.session(false); ui.close(); }
+}
+/** Ist die KI auf dem Handy geladen? Sonst freundlich dorthin führen. */
+async function kiReady() {
+  let st = {}; try { st = await kiStatus(S.settings.ai.models.local); } catch (e) {} if (st.state === 'ready') return true;
+  const busy = ['loading', 'paused', 'check'].includes(st.state);
+  openSheet(`<h2>${busy ? 'Die KI wird noch geladen' : 'KI auf dem Handy laden'}</h2><p>${busy ? 'Sobald der Download fertig ist, kann es losgehen.' : 'Die kostenlose KI muss einmal heruntergeladen werden. Danach schreibt sie ohne Internet und ohne Schlüssel.'}</p><button class="btn gold block" id="kS">${busy ? 'Fortschritt ansehen' : 'Jetzt einrichten'}</button>`, (sh) => { $('#kS', sh).onclick = () => { closeSheet(); go('settings', 'ki'); }; });
+  return false;
 }
 function askRetry(msg, missing, total) {
   return new Promise((res) => {
     let answered = false; const done = (v) => { if (answered) return; answered = true; closeSheet(); res(v); };
     openSheet(`<h2>Schreiben unterbrochen</h2><div class="age-gate" style="border-color:var(--gold);background:rgba(201,166,84,.08)">${esc(msg)}</div>
       ${missing ? `<p style="font-size:14px">Fertig: <b>${total - missing} von ${total}</b> Kapiteln – alles Geschriebene ist gespeichert. Es fehlen noch ${missing}.</p>` : ''}
-      <p class="muted" style="font-size:12.5px">Meist ist der KI-Dienst nur kurz überlastet. „Weiterschreiben“ macht genau dort weiter, wo es aufgehört hat. Alternativ in den Einstellungen ein anderes Modell wählen.</p>
+      <p class="muted" style="font-size:12.5px">${/kontingent/i.test(msg) ? 'Bis dahin nimmt Google keine Aufträge mehr an.' : 'Meist ist der KI-Dienst nur kurz überlastet.'} „Weiterschreiben“ macht genau dort weiter, wo es aufgehört hat. Alternativ in den Einstellungen ein anderes Modell wählen.</p>
+      ${S.settings.ai.provider !== 'local' && kiAvailable() ? `<button class="btn ghost block" id="rLocal" style="margin-top:12px">Mit der kostenlosen KI auf dem Handy weitermachen</button>` : ''}
       <div class="row" style="margin-top:12px"><button class="btn ghost grow" id="rLater">Später</button><button class="btn gold grow" id="rAgain">${icon('sparkle')} Weiterschreiben</button></div>`, (sh) => {
       $('#rAgain', sh).onclick = () => done(true); $('#rLater', sh).onclick = () => done(false);
+      if ($('#rLocal', sh)) $('#rLocal', sh).onclick = async () => { S.settings.ai.provider = 'local'; saveSettings(); done(true); };
     });
     const sc = $('#scrim'); const once = () => { sc.removeEventListener('click', once); done(false); }; sc.addEventListener('click', once);
   });
@@ -630,7 +641,11 @@ async function changeStory(s, job) {
     }
     ui.bar(1);
   }, true, 'Angehalten. Dein Buch ist unverändert. Fortsetzen über ⋯ › „Geschichte ändern“.');
-  if (!ok) return;
+  if (!ok) { // Alle Kapitel sind schon angepasst, nur das Gegenlesen fehlt: nicht umsonst gearbeitet haben
+    if (!job.chapters || job.step < job.chapters.length) return;
+    const take = await new Promise((res) => { setTimeout(() => openSheet(`<h2>Fast fertig</h2><p>Alle Kapitel sind angepasst. Es fehlt nur das letzte Gegenlesen.</p><button class="btn gold block" id="fY">Jetzt so übernehmen</button><button class="btn ghost block" id="fN" style="margin-top:10px">Später fertig gegenlesen</button>`, (sh) => { $('#fY', sh).onclick = () => { closeSheet(); res(true); }; $('#fN', sh).onclick = () => { closeSheet(); res(false); }; }), 400); });
+    if (!take) return;
+  }
   const was = JSON.stringify(s); const p = job.plan; const oldTitle = s.title;
   Object.assign(s, { chapters: job.chapters, rules: job.rules, title: job.title || s.title, subtitle: job.subtitle || s.subtitle }); if (job.blurb && s.blurb) s.blurb = job.blurb; if (job.summary && s.summary) s.summary = job.summary;
   if (s.plan) s.plan = { ...p, title: s.title, rules: job.rules };
@@ -727,11 +742,11 @@ async function musicSheet(start = 'v') {
         <label class="row" style="margin:4px 0"><input type="checkbox" id="spF" ${c.autoFlip ? 'checked' : ''}> <span>Buch blättert beim Vorlesen mit</span></label><label class="row" style="margin:4px 0"><input type="checkbox" id="spFs" ${c.flipSound ? 'checked' : ''}> <span>Papiergeräusch beim Mitblättern</span></label>
         <label class="row" style="margin:4px 0"><input type="checkbox" id="spSc" ${c.screen !== false ? 'checked' : ''}> <span>Bildschirm beim Vorlesen anlassen (aus spart Akku und Wärme, gelesen wird trotzdem weiter)</span></label>
         ${c.engine === 'mb' ? `<div class="sec-title">Wärme und Leistung</div><div class="seg" id="spH">${[['cool', 'Kühl'], ['auto', 'Automatik'], ['power', 'Beste Güte']].map(([k, n]) => `<button data-k="${k}" class="${c.heat === k ? 'on' : ''}">${n}</button>`).join('')}</div><p class="muted" style="font-size:12px">„Kühl“ rechnet sparsam mit Pausen. „Automatik“ drosselt, sobald das Handy warm wird.</p>` : ''}
-        ${st.ai.provider !== 'off' ? `<label class="row" style="margin:4px 0"><input type="checkbox" id="spA" ${c.autoRegie ? 'checked' : ''}> <span>KI bestimmt vor jedem neuen Kapitel, wer spricht (einmalig, kleiner KI-Aufruf)</span></label>` : ''}
+        ${!['off', 'local'].includes(st.ai.provider) ? `<label class="row" style="margin:4px 0"><input type="checkbox" id="spA" ${c.autoRegie ? 'checked' : ''}> <span>KI bestimmt vor jedem neuen Kapitel, wer spricht (einmalig, kleiner KI-Aufruf)</span></label>` : ''}
         <button class="list-btn" id="spL">${icon('mic')} Aussprache-Wörterbuch</button>
         ${c.engine === 'studio' ? `<label class="f" style="margin-top:12px"><span>Studio-Qualität</span><select class="inp" id="spQ">${SP.STUDIO_MODELS.map(([k, n]) => `<option value="${k}" ${k === c.studioModel ? 'selected' : ''}>${n}</option>`).join('')}</select></label><button class="btn ghost small" id="spC">Gespeicherte Aufnahmen löschen</button>` : ''}
         <div class="sec-title">Besetzung dieses Buchs</div>${cast.map((x, i) => `<div class="castrow"><b>${esc(x.name)}</b><div class="row"><select class="inp" data-cg="${i}" style="width:92px" aria-label="Geschlecht"><option value="f" ${x.g === 'f' ? 'selected' : ''}>Frau</option><option value="m" ${x.g === 'm' ? 'selected' : ''}>Mann</option></select><select class="inp grow" data-cv="${i}" aria-label="Stimme">${opts(x.g, x.v)}</select><button class="btn ghost small" data-ct="${i}" aria-label="Anhören">${icon('play')}</button></div></div>`).join('') || '<p class="muted">Keine Figuren erkannt.</p>'}
-        ${st.ai.provider !== 'off' ? `<button class="btn block" id="spG" style="margin-top:12px">${icon('sparkle')} Rollen und Gefühle mit KI genau bestimmen</button><p class="muted" style="font-size:12px">Die KI liest das Buch und legt für jede wörtliche Rede fest, wer spricht und wie.${s.chapters.every((x) => x.regie) ? ' <b>Für dieses Buch erledigt.</b>' : ''}</p>` : ''}`;
+        ${!['off', 'local'].includes(st.ai.provider) ? `<button class="btn block" id="spG" style="margin-top:12px">${icon('sparkle')} Rollen und Gefühle mit KI genau bestimmen</button><p class="muted" style="font-size:12px">Die KI liest das Buch und legt für jede wörtliche Rede fest, wer spricht und wie.${s.chapters.every((x) => x.regie) ? ' <b>Für dieses Buch erledigt.</b>' : ''}</p>` : ''}`;
       setE(); const sv = () => { saveSettings(); }; const chk = (id, k) => ($(id, body).onchange = (e) => { c[k] = e.target.checked; sv(); });
       const test = async (v, txt, m) => { stopReading(); AU.duckMusic(true); try { await SP.sample(txt, v, m, spCfg(), { onEnd: () => AU.duckMusic(false) }); } catch (e) { AU.duckMusic(false); if (e.name !== 'AbortError') toast(e.message, 6000); } };
       $('#spN', body).onchange = (e) => { c.narrator = e.target.value; sv(); showSp(); }; chk('#spR', 'roles'); chk('#spM', 'moods'); chk('#spF', 'autoFlip'); chk('#spSc', 'screen'); if ($('#spA', body)) chk('#spA', 'autoRegie'); $$('#spH button', body).forEach((b) => b.onclick = () => { c.heat = b.dataset.k; sv(); $$('#spH button', body).forEach((x) => x.classList.toggle('on', x === b)); }); $('#spL', body).onclick = () => { closeSheet(); setTimeout(lexSheet, 300); }; chk('#spFs', 'flipSound');
@@ -914,6 +929,33 @@ function exportSheet(s) {
     });
   });
 }
+/** Einstellungen der KI auf dem Handy: Modellwahl, Download mit Fortschritt, Probe, Löschen. */
+async function localFields(f) {
+  const ai = S.settings.ai; const gb = (b) => (b / 1e9).toFixed(1).replace('.', ','); const cur = KI_MODELS[ai.models.local] ? ai.models.local : (ai.models.local = Object.keys(KI_MODELS)[0]); const m = KI_MODELS[cur];
+  const WHY = { 1: 'Verbindung unterbrochen, geht gleich weiter', 2: 'Wartet auf Internet', 3: 'Wartet auf WLAN' };
+  f.innerHTML = `<label class="f"><span>Modell</span><select class="inp" id="kM">${Object.entries(KI_MODELS).map(([k, x]) => `<option value="${k}" ${k === cur ? 'selected' : ''}>${x.name} (${x.size})</option>`).join('')}</select></label><div id="kX"></div>
+    <p class="muted" style="font-size:12px;margin-bottom:0">Gemma 4 von Google, freie Lizenz. Deine Texte verlassen das Handy nicht. Sie schreibt einfacher als Gemini und das Handy wird dabei warm.</p>`;
+  $('#kM', f).onchange = (e) => { ai.models.local = e.target.value; saveSettings(); clearInterval(S.kiT); localFields(f); };
+  let last = ''; const draw = async () => {
+    if (!f.isConnected) return clearInterval(S.kiT); let st; try { st = await kiStatus(cur); } catch (e) { st = { state: 'failed' }; } const x = $('#kX', f); if (!x || $('#kM', f).value !== cur) return;
+    const key = st.state + (st.why ?? ''); const pct = st.total ? Math.min(100, (st.bytes || 0) / st.total * 100) : 0;
+    if (key === last && ['loading', 'paused'].includes(st.state)) { $('#kB', x).style.width = pct + '%'; $('#kP', x).textContent = `${gb(st.bytes || 0)} von ${gb(st.total)} GB`; return; } if (key === last) return; last = key;
+    if (st.state === 'web') x.innerHTML = '<p class="muted">Diese KI gibt es nur in der Android-App.</p>';
+    else if (st.state === 'ready') {
+      x.innerHTML = `<p style="margin:4px 0 12px">✔ Geladen und einsatzbereit, auch ohne Internet.</p><div class="row"><button class="btn grow" id="kT">Ausprobieren</button><button class="btn ghost" id="kD" aria-label="Modell löschen">${icon('trash')}</button></div><p id="kO" class="muted" style="font-size:13px;white-space:pre-wrap"></p>`;
+      $('#kT', x).onclick = async () => { const o = $('#kO', x), b = $('#kT', x); b.disabled = true; o.textContent = 'Die KI startet. Beim ersten Mal kann das eine Minute dauern …'; const ac = new AbortController(); S.kiAbort = ac; try { await kiRetryFast(); const t = await aiTry(ai, ac.signal, (y) => (o.textContent = y)); o.textContent = `${t}\n\n${Math.round(kiLast.rate * 60 / 6.5)} Wörter pro Minute, gerechnet auf dem ${kiLast.how === 'cpu' ? 'Hauptprozessor (langsamer)' : 'Grafikchip'}.`; snd('ok'); } catch (e) { o.textContent = e.message; snd('error'); } b.disabled = false; };
+      $('#kD', x).onclick = async () => { if (!confirm(`Das Modell löschen und ${m.size} Speicher freigeben?`)) return; await kiRemove(cur); last = ''; draw(); };
+    } else if (['loading', 'paused'].includes(st.state)) {
+      x.innerHTML = `<p style="margin:4px 0 8px">${st.state === 'paused' ? (WHY[st.why] || 'Download wartet') : 'Wird geladen'} … <span id="kP">${gb(st.bytes || 0)} von ${gb(st.total)} GB</span></p><div style="height:8px;background:var(--bg2);border-radius:4px;overflow:hidden"><i id="kB" style="display:block;height:100%;width:${pct}%;background:var(--gold)"></i></div><p class="muted" style="font-size:12px">Läuft auch weiter, wenn du die App verlässt.</p><button class="btn ghost small" id="kD">Abbrechen</button>`; $('#kD', x).onclick = async () => { await kiRemove(cur); last = ''; draw(); };
+    } else if (st.state === 'check') x.innerHTML = '<p>Download fertig, die Datei wird noch geprüft …</p>';
+    else {
+      x.innerHTML = `${st.state === 'failed' ? '<p style="color:var(--danger)">Der Download hat nicht geklappt. Bitte noch einmal versuchen.</p>' : ''}${st.ram && st.ram < m.ram ? '<p class="muted">Dein Handy hat für dieses Modell wenig Arbeitsspeicher. Nimm besser das schnelle Modell.</p>' : ''}
+        <label class="row" style="margin:4px 0 12px"><input type="checkbox" id="kC"> <span>Auch über mobile Daten laden</span></label><button class="btn gold block" id="kG">Einmalig herunterladen (${m.size})</button>`;
+      $('#kG', x).onclick = async () => { try { await kiDownload(cur, $('#kC', x).checked); snd('ok'); last = ''; draw(); } catch (e) { toast(e.message, 6000); } };
+    }
+  };
+  await draw(); clearInterval(S.kiT); S.kiT = setInterval(draw, 1500);
+}
 VIEWS.files = () => {
   topbar(`${backBtn()}<h1>Speichern & Import</h1>`);
   const lib = S.stories.slice().sort((a, b) => b.updated - a.updated);
@@ -934,7 +976,8 @@ VIEWS.files = () => {
 };
 
 /* ---------- Einstellungen ---------- */
-VIEWS.settings = () => {
+VIEWS.settings = (arg) => {
+  if (arg === 'ki') setTimeout(() => $('#kiBox')?.scrollIntoView({ block: 'start' }), 80);
   const st = S.settings; const ai = st.ai;
   topbar(`${backBtn()}<h1>Einstellungen</h1>`);
   $('#view').innerHTML = `
@@ -942,8 +985,8 @@ VIEWS.settings = () => {
     <div class="sec-title">Klang</div><div class="card"><label class="row" style="margin-bottom:10px"><input type="checkbox" id="uiS" ${st.uiSound ? 'checked' : ''}> <span>Bedienklänge</span></label>
       ${range('uiV', 'Lautstärke Bedienklänge', 0, 1, 0.01, st.ui, (v) => Math.round(v * 100) + '%')}<button class="btn ghost small" id="jingle">Startmelodie anhören</button></div>
     <div class="sec-title">KI-Autor (optional)</div><div class="card">
-      <p class="muted" style="margin-top:0;font-size:13px">Ohne KI arbeitet MB You komplett offline mit dem eingebauten Erzähler. Mit KI entstehen frei formulierte, individuelle Geschichten. Dein Schlüssel bleibt nur auf diesem Gerät.</p>
-      <label class="f"><span>KI-Anbieter</span><select class="inp" id="aiP"><option value="off">Aus – Offline-Erzähler</option>${Object.entries(PROVIDERS).map(([k, p]) => `<option value="${k}">${p.name}${k === 'gemini' ? ' (empfohlen)' : ''}</option>`).join('')}</select></label>
+      <p class="muted" style="margin-top:0;font-size:13px">Ohne KI arbeitet MB You komplett offline mit dem eingebauten Erzähler. Mit KI entstehen frei formulierte, individuelle Geschichten. Am einfachsten ist die <b>KI auf dem Handy</b>: kostenlos, ohne Anmeldung und ohne Schlüssel.</p>
+      <label class="f" id="kiBox"><span>KI-Anbieter</span><select class="inp" id="aiP"><option value="off">Aus – Offline-Erzähler</option>${Object.entries(PROVIDERS).map(([k, p]) => `<option value="${k}">${p.name}${k === 'gemini' ? ' (beste Qualität, begrenzte Gratis-Menge)' : ''}</option>`).join('')}</select></label>
       <div id="aiFields"></div></div>
     <div class="sec-title">Vorlesen</div><div class="card"><p class="muted" style="margin-top:0;font-size:13px">MB You hat eigene, fest eingebaute Sprecher. Auswahl, Besetzung und Ausdruck stellst du im Leser unter <b>Klang › Sprecher</b> ein. Handystimmen wie <b>MB Speaker</b> sind dort weiter wählbar.</p>
       ${TTS.isNative() ? `<button class="btn ghost small" id="ttsSet">Android-Sprachausgabe öffnen</button>` : ''}</div>
@@ -955,7 +998,7 @@ VIEWS.settings = () => {
   $('#jingle', v).onclick = () => AU.playJingle();
   const sel = $('#aiP', v); sel.value = ai.provider;
   const fields = () => { const f = $('#aiFields', v); const P = ai.provider;
-    if (P === 'off') { f.innerHTML = ''; return; }
+    clearInterval(S.kiT); if (P === 'off') { f.innerHTML = ''; return; } if (P === 'local') return localFields(f);
     const pr = PROVIDERS[P]; const cur = ai.models[P] || pr.models[0] || ''; const list = [...new Set([...(ai.modelLists?.[P] || []), ...pr.models, cur].filter(Boolean))];
     f.innerHTML = (P === 'custom' ? `<label class="f"><span>Server-Adresse</span><input class="inp" id="aiU" value="${esc(ai.baseUrl)}" placeholder="http://192.168.0.10:1234/v1"></label>` : '') +
       `<label class="f"><span>API-Schlüssel ${pr.keyUrl ? `<small style="font-weight:400">– erhältlich unter ${pr.keyUrl}</small>` : ''}</span><div class="row"><input class="inp grow" id="aiK" type="password" autocomplete="off" value="${esc(ai.keys[P] || '')}" placeholder="${pr.keyHint}"><button class="btn ghost small" id="aiShow" type="button">👁</button></div></label>

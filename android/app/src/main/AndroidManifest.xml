@@ -29,6 +29,10 @@
 
         <service android:name=".ReadService" android:exported="false" android:foregroundServiceType="mediaPlayback" />
 
+        <!-- Grafikchip für die KI auf dem Handy -->
+        <uses-native-library android:name="libvndksupport.so" android:required="false" />
+        <uses-native-library android:name="libOpenCL.so" android:required="false" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

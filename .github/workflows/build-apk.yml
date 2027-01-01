@@ -87,7 +87,7 @@ jobs:
           ./gradlew assembleRelease -PmbAbi=x86_64 --no-daemon
           "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk | grep "DN:"
       - name: Android-Gerät starten und App sprechen lassen
-        timeout-minutes: 24
+        timeout-minutes: 40
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules && sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm; sudo chmod 666 /dev/kvm
           export ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME"
@@ -95,8 +95,10 @@ jobs:
           IMG="system-images;android-34;google_apis;x86_64"
           yes | sdkmanager "$IMG" emulator > /dev/null
           echo no | avdmanager create avd -n t -k "$IMG" -d pixel_6 > /dev/null
-          (emulator -avd t -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -memory 4096 -cores 4 > emu.log 2>&1 &)
+          sed -i '/disk.dataPartition.size/d' "$ANDROID_AVD_HOME/t.avd/config.ini"; echo 'disk.dataPartition.size=10G' >> "$ANDROID_AVD_HOME/t.avd/config.ini"
+          curl -sfL -o /tmp/ki.litertlm "$(grep -o 'https://huggingface[^"]*E2B-it.litertlm' android/app/src/main/java/de/bioniksoftware/mbyou/MBLlmPlugin.java)"; ls -la /tmp/ki.litertlm
+          (emulator -avd t -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -memory 8192 -cores 4 > emu.log 2>&1 &)
           df -h / | tail -1; ls -la /dev/kvm; timeout 90 adb wait-for-device || { echo '--- Emulator-Protokoll'; cat emu.log; emulator -list-avds; exit 1; }; timeout 400 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 3; done'
           adb install -g android/app/build/outputs/apk/debug/app-debug.apk
           adb logcat -c; adb shell am start -n de.bioniksoftware.mbyou/.MainActivity
-          node tools/emutest.mjs || { adb logcat -d | grep -iE "AndroidRuntime|sherpa|Capacitor|chromium|FATAL" | tail -80; exit 1; }
+          node tools/emutest.mjs || { adb logcat -d | grep -iE "AndroidRuntime|sherpa|litert|MBLlm|Capacitor|chromium|FATAL" | tail -80; exit 1; }
