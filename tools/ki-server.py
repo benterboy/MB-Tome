@@ -2,6 +2,7 @@
 import json, sys, time, threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import litert_lm as L
+import os; os.makedirs('/tmp/ki-cache', exist_ok=True)
 E = L.Engine(sys.argv[1], backend=L.Backend.CPU(), max_num_tokens=16384, cache_dir='/tmp/ki-cache')
 E.__enter__()
 class H(BaseHTTPRequestHandler):
